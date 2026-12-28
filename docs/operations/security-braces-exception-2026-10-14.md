@@ -2,6 +2,10 @@
 
 **Décision :** risque explicitement accepté à titre provisoire par le propriétaire de WebProbe le 14 octobre 2026. **Expiration stricte : 14 novembre 2026.** L'exception ne constitue pas un correctif.
 
+## Clôture le 28 décembre 2026
+
+[GitHub a retiré l’avis le 23 octobre 2026](https://github.com/advisories/GHSA-vfj7-8cjw-p6xm). La dérogation a été supprimée, sans prolongation. Le contrôle CI vérifie toujours les dépendances de production. Le scan OSV reste indépendant du contrôle local. Les sections suivantes décrivent la décision historique.
+
 ## Qualification
 
 - Alerte haute GHSA-vfj7-8cjw-p6xm (CVE-2026-93687, déni de service par récursion profonde).
