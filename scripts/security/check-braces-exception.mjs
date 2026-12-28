@@ -17,7 +17,11 @@ assert.equal(projects.length, 6, "Review the workspace list");
 function visit(node) {
   for (const kind of ["dependencies", "optionalDependencies"]) {
     for (const [name, pkg] of Object.entries(node[kind] ?? {})) {
-      assert.notEqual(name, "braces", "Unexpected runtime dependency on braces");
+      assert.notEqual(
+        name,
+        "braces",
+        "Unexpected runtime dependency on braces",
+      );
       visit(pkg);
     }
   }

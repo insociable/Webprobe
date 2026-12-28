@@ -4,7 +4,7 @@
     "build": {
       "dependsOn": ["^build"],
       "outputs": [".next/**", "dist/**"],
-      "env": ["BETTER_AUTH_URL"],
+      "env": ["BETTER_AUTH_URL", "WEBPROBE_HOSTED_PLANS"],
       "passThroughEnv": [
         "DATABASE_URL",
         "BETTER_AUTH_SECRET",
@@ -31,6 +31,7 @@
     "test": {
       "dependsOn": ["^build"],
       "env": ["RUN_DB_INTEGRATION", "RUN_REDIS_INTEGRATION"],
+      "cache": false,
       "passThroughEnv": [
         "DATABASE_URL",
         "REDIS_URL",
