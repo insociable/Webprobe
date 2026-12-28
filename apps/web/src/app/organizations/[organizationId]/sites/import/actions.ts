@@ -1,4 +1,5 @@
 "use server";
+import { PlanLimitError } from "@agency-saas/db";
 
 import { OrganizationReadSchema } from "@agency-saas/contracts";
 import { revalidatePath } from "next/cache";
@@ -77,10 +78,11 @@ export async function importSitesAction(
   } catch (error) {
     return {
       error:
-        error instanceof Error &&
-        /^(Le fichier|La première|Le CSV|Le fichier|Guillemet|Guillemets|Texte inattendu|Corrigez)/.test(
-          error.message,
-        )
+        error instanceof PlanLimitError ||
+        (error instanceof Error &&
+          /^(Le fichier|La première|Le CSV|Le fichier|Guillemet|Guillemets|Texte inattendu|Corrigez)/.test(
+            error.message,
+          ))
           ? error.message
           : "Import impossible. Vérifiez vos droits, les données et les doublons, puis réessayez.",
       source: null,

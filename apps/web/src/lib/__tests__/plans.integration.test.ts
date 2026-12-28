@@ -1,6 +1,9 @@
+import { monthlyReport, availableMonths } from "../monthly-report";
 import { randomUUID } from "node:crypto";
 import { describe, it, expect, vi } from "vitest";
 import {
+  scans,
+  findings,
   users,
   memberships,
   organizations,
@@ -27,13 +30,11 @@ suite("Hosted plan enforcement", () => {
       org = randomUUID();
     vi.stubEnv("WEBPROBE_HOSTED_PLANS", "1");
     try {
-      await db
-        .insert(users)
-        .values({
-          id: owner,
-          email: owner + "@example.invalid",
-          displayName: "Pilot",
-        });
+      await db.insert(users).values({
+        id: owner,
+        email: owner + "@example.invalid",
+        displayName: "Pilot",
+      });
       await db.insert(organizations).values({ id: org, name: "Pilot" });
       await db
         .insert(memberships)
@@ -45,6 +46,77 @@ suite("Hosted plan enforcement", () => {
       await db.delete(users).where(eq(users.id, owner));
     }
   }
+  it("scopes reports by site, tenant, month and scan mode and excludes failed results", () =>
+    fixture(async (owner, org) => {
+      const now = new Date("2026-12-28T17:00:00Z");
+      const site = await createSiteForOrganization(owner, org, {
+        name: "Test",
+        canonicalUrl: "https://monthly.example/",
+      });
+      const read = () => monthlyReport(owner, org, site.id, undefined, now);
+      expect(await read()).toBeNull();
+      await db
+        .insert(organizationBilling)
+        .values({
+          organizationId: org,
+          customerId: randomUUID(),
+          proUntil: new Date("2027-01-01"),
+        });
+      expect(availableMonths(new Date("2027-01-31"))[1]?.key).toBe("2026-12");
+      expect(
+        await monthlyReport(randomUUID(), org, site.id, undefined, now),
+      ).toBeNull();
+      expect(
+        await monthlyReport(owner, org, randomUUID(), undefined, now),
+      ).toBeNull();
+      expect(
+        await monthlyReport(owner, org, site.id, "2026-06", now),
+      ).toBeNull();
+      expect(
+        await monthlyReport(owner, org, site.id, "2026-13", now),
+      ).toBeNull();
+      const base = {
+        organizationId: org,
+        siteId: site.id,
+        trigger: "manual" as const,
+        status: "completed" as const,
+      };
+      const rows = await db
+        .insert(scans)
+        .values([
+          { ...base, queuedAt: new Date("2026-11-30T23:59:59Z") },
+          { ...base, queuedAt: new Date("2026-12-01T00:00:00Z") },
+          { ...base, queuedAt: new Date("2026-12-04T00:00:00Z") },
+          {
+            ...base,
+            queuedAt: new Date("2026-12-10T00:00:00Z"),
+            scanMode: "public_audit",
+          },
+          { ...base, queuedAt: now, status: "failed" },
+        ])
+        .returning();
+      await db
+        .insert(findings)
+        .values(
+          rows.map((row) => ({
+            organizationId: org,
+            scanId: row.id,
+            title: "Test",
+            category: "test",
+            severity: "high" as const,
+            code: "test",
+            fingerprint: randomUUID(),
+          })),
+        );
+      const report = await read();
+      expect(report?.completed).toBe(3);
+      expect(report?.failed).toBe(1);
+      expect(report?.modes.map((m) => m.count)).toEqual([2, 1]);
+      expect(report?.modes[0]?.last.major).toBe(1);
+      expect(report?.priorities.map((f) => f.scanId).sort()).toEqual(
+        [rows[2].id, rows[3].id].sort(),
+      );
+    }));
   it("serializes CSV and single creates and never partially inserts", () =>
     fixture(async (owner, org) => {
       const created = await Promise.allSettled([
@@ -65,13 +137,11 @@ suite("Hosted plan enforcement", () => {
           accentColor: "#112233",
         }),
       ).rejects.toThrow(PlanLimitError);
-      await db
-        .insert(organizationBilling)
-        .values({
-          organizationId: org,
-          customerId: randomUUID(),
-          proUntil: new Date(Date.now() + 3600000),
-        });
+      await db.insert(organizationBilling).values({
+        organizationId: org,
+        customerId: randomUUID(),
+        proUntil: new Date(Date.now() + 3600000),
+      });
       const csv =
         "url,name\n" +
         Array.from(

@@ -1,4 +1,5 @@
 "use server";
+import { PlanLimitError } from "@agency-saas/db";
 
 import {
   OrganizationReadSchema,
@@ -44,6 +45,7 @@ function minuteOfDay(value: FormDataEntryValue | null): number | null {
 }
 
 function humanScheduleError(error: unknown): string {
+  if (error instanceof PlanLimitError) return error.message;
   if (error instanceof SiteVerificationError) {
     switch (error.code) {
       case "dns-unavailable":

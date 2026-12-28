@@ -4,12 +4,17 @@ import { requireCurrentSession } from "@/lib/current-session";
 import { getUserMemberships } from "@/lib/membership-context";
 import { OrganizationForm } from "./organization-form";
 
-export default async function OnboardingPage() {
+export default async function OnboardingPage({
+  searchParams,
+}: {
+  searchParams: Promise<{ offre?: string }>;
+}) {
+  const showPlans = (await searchParams).offre === "pro";
   const session = await requireCurrentSession();
   const userMemberships = await getUserMemberships(session.user.id);
 
   if (userMemberships.length > 0) {
-    redirect("/dashboard");
+    redirect(showPlans ? "/abonnement" : "/dashboard");
   }
 
   const emailFallbackName = session.user.email.split("@")[0] ?? "";
@@ -51,7 +56,10 @@ export default async function OnboardingPage() {
               votre premier site et lancer immédiatement un audit public, sans
               vérification DNS.
             </p>
-            <OrganizationForm initialDisplayName={initialDisplayName} />
+            <OrganizationForm
+              showPlans={showPlans}
+              initialDisplayName={initialDisplayName}
+            />
           </div>
         </div>
       </section>

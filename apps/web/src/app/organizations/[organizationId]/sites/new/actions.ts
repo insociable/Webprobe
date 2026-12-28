@@ -1,4 +1,5 @@
 "use server";
+import { PlanLimitError } from "@agency-saas/db";
 
 import {
   OrganizationReadSchema,
@@ -60,6 +61,7 @@ export async function createSiteAction(
       parsed.data,
     );
   } catch (error) {
+    if (error instanceof PlanLimitError) return { error: error.message };
     if (error instanceof OrganizationAccessError) {
       return { error: "Vous n’êtes pas autorisé à ajouter un site." };
     }
@@ -79,8 +81,8 @@ export async function createSiteAction(
       organizationId,
       site.id,
     );
-  } catch (error) {
-    console.error("Initial public audit launch failed", error);
+  } catch {
+    console.error("Initial public audit launch deferred");
     redirect(
       `/organizations/${organizationId}/sites/${site.id}?audit=deferred`,
     );

@@ -33,10 +33,12 @@ export default function SignInPage() {
     setPending(true);
     setMessage(null);
 
-    const { error } = await authClient.emailOtp.sendVerificationOtp({
-      email: normalizedEmail,
-      type: "sign-in",
-    });
+    const { error } = await authClient.emailOtp
+      .sendVerificationOtp({
+        email: normalizedEmail,
+        type: "sign-in",
+      })
+      .catch(() => ({ error: true }));
     setPending(false);
 
     if (error) {
@@ -56,10 +58,12 @@ export default function SignInPage() {
     setPending(true);
     setMessage(null);
 
-    const { error } = await authClient.signIn.emailOtp({
-      email: normalizedEmail,
-      otp: otp.trim(),
-    });
+    const { error } = await authClient.signIn
+      .emailOtp({
+        email: normalizedEmail,
+        otp: otp.trim(),
+      })
+      .catch(() => ({ error: true }));
 
     setPending(false);
 
@@ -69,7 +73,11 @@ export default function SignInPage() {
       return;
     }
 
-    router.replace("/dashboard");
+    router.replace(
+      new URLSearchParams(window.location.search).get("offre") === "pro"
+        ? "/abonnement"
+        : "/dashboard",
+    );
     router.refresh();
   }
 

@@ -142,8 +142,8 @@ export default async function Subscription({
                       L’offre gratuite inclut 30 jours d’historique. Pro permet
                       de suivre jusqu’à {hostedPlans.pro.sites} sites, de lancer{" "}
                       {hostedPlans.pro.deep} audits approfondis par mois, de
-                      retrouver six mois d’historique et de personnaliser les
-                      alertes et les bilans.
+                      retrouver six mois d’historique des sites vérifiés et de
+                      personnaliser les alertes et les bilans.
                     </p>
                   ) : (
                     <p>

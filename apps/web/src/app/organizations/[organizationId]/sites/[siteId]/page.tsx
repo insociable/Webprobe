@@ -147,7 +147,8 @@ export default async function SitePage({
     status: history.site.status,
     verifiedAt: history.site.verifiedAt,
     ownershipCurrent,
-    scheduleEnabled: scheduleState?.schedule?.enabled ?? false,
+    scheduleEnabled:
+      history.included && (scheduleState?.schedule?.enabled ?? false),
   });
 
   const scanRows = history.scans.map((scan, index) => {
@@ -208,6 +209,14 @@ export default async function SitePage({
 
   return (
     <WorkspaceShell trail={[{ label: history.site.name }]}>
+      {!history.included && (
+        <p role="status" className="am-panel mb-5 p-4">
+          Ce site est en lecture seule. La capacité de votre offre est dépassée.{" "}
+          <Link className="underline" href="/abonnement">
+            Voir mon offre
+          </Link>
+        </p>
+      )}
       <ScanStatusRefresher
         active={activeScan}
         status={activeScanEntry?.status ?? latestScan?.status ?? "none"}
@@ -251,7 +260,10 @@ export default async function SitePage({
           </div>
         </div>
 
-        <div className="flex flex-wrap gap-3">
+        <div
+          hidden={!history.included}
+          className={history.included ? "flex flex-wrap gap-3" : "hidden"}
+        >
           {history.site.status === "pending_verification" &&
           latestScanRetryable &&
           !activeScan ? (
@@ -412,13 +424,28 @@ export default async function SitePage({
       <section className="pb-10">
         <div className="overflow-hidden border-y border-[#242d40]">
           <div className="flex items-center justify-between gap-4 px-1 py-5 font-semibold sm:px-4">
-            <span>Historique des scans · {history.scans.length}</span>
+            <span>
+              Historique des scans · {history.scans.length}
+              {history.plan === "free"
+                ? " (30 jours, 100 derniers)"
+                : history.plan === "pro"
+                  ? " (6 mois, 200 derniers)"
+                  : ""}
+            </span>
+            {history.plan !== "free" && (
+              <Link
+                className="underline"
+                href={`/organizations/${organizationId}/sites/${siteId}/bilan`}
+              >
+                Bilan mensuel
+              </Link>
+            )}
           </div>
 
           {scanRows.length === 0 ? (
             <div className="border-t border-[#242d40] p-6">
               <p className="text-[#7f8a9f]">
-                Aucun scan n’a encore été exécuté pour ce site.
+                Aucun scan à afficher sur cette période.
               </p>
             </div>
           ) : (
@@ -469,24 +496,31 @@ export default async function SitePage({
             {monitoringState.label}
           </span>
         </div>
-        <ScanSchedulePanel
-          organizationId={organizationId}
-          siteId={siteId}
-          canManage={canManage}
-          siteActive={ownershipCurrent}
-          schedule={
-            scheduleState?.schedule
-              ? {
-                  enabled: scheduleState.schedule.enabled,
-                  dayOfWeek: scheduleState.schedule.dayOfWeek,
-                  minuteOfDay: scheduleState.schedule.minuteOfDay,
-                  timeZone: scheduleState.schedule.timeZone,
-                  nextRunAt:
-                    scheduleState.schedule.nextRunAt?.toISOString() ?? null,
-                }
-              : null
-          }
-        />
+        {history.included ? (
+          <ScanSchedulePanel
+            organizationId={organizationId}
+            siteId={siteId}
+            canManage={canManage}
+            siteActive={ownershipCurrent}
+            schedule={
+              scheduleState?.schedule
+                ? {
+                    enabled: scheduleState.schedule.enabled,
+                    dayOfWeek: scheduleState.schedule.dayOfWeek,
+                    minuteOfDay: scheduleState.schedule.minuteOfDay,
+                    timeZone: scheduleState.schedule.timeZone,
+                    nextRunAt:
+                      scheduleState.schedule.nextRunAt?.toISOString() ?? null,
+                  }
+                : null
+            }
+          />
+        ) : (
+          <p className="am-panel p-5">
+            Planification suspendue. Si la capacité de votre offre augmente, les
+            scans planifiés reprendront automatiquement.
+          </p>
+        )}
       </section>
 
       {canManage ? (
@@ -504,18 +538,30 @@ export default async function SitePage({
             </p>
           </div>
 
-          <ReportBrandingPanel
-            organizationId={organizationId}
-            brandName={history.access.reportBrandName}
-            accentColor={history.access.reportAccentColor}
-          />
+          {history.plan !== "free" ? (
+            <ReportBrandingPanel
+              organizationId={organizationId}
+              brandName={history.access.reportBrandName}
+              accentColor={history.access.reportAccentColor}
+            />
+          ) : (
+            <p className="mb-5">
+              Les bilans mensuels, la marque et les seuils par site sont inclus
+              dans la{" "}
+              <Link href="/abonnement" className="underline">
+                formule Pro
+              </Link>
+              .
+            </p>
+          )}
           <AlertPreferencePanel
+            siteId={siteId}
+            plan={history.plan}
             organizationId={organizationId}
             enabled={history.access.scanAlertEnabled}
             minimumSeverity={
-              history.access.scanAlertMinimumSeverity === "high" ||
-              history.access.scanAlertMinimumSeverity === "critical"
-                ? history.access.scanAlertMinimumSeverity
+              history.threshold === "high" || history.threshold === "critical"
+                ? history.threshold
                 : "medium"
             }
           />

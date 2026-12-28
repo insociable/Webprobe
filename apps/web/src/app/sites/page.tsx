@@ -34,13 +34,11 @@ export default async function SitesPage({
     page?: string;
   }>;
 }) {
-  const { sites, createSiteHref } = await getWorkspaceOverview();
   const filters = await searchParams;
-  const organizations = [
-    ...new Map(
-      sites.map((site) => [site.organizationId, site.organizationName]),
-    ).entries(),
-  ];
+  const { sites, createSiteHref, organizations } = await getWorkspaceOverview({
+    organization: filters.organization,
+    includeVulnerabilities: false,
+  });
   const rows = sites
     .map((site) => ({ site, attention: fleetAttention(site) }))
     .filter(
@@ -74,15 +72,13 @@ export default async function SitesPage({
     );
   });
   const requestedPage = Number(filters.page ?? 1);
-  const page =
+  const requested =
     Number.isSafeInteger(requestedPage) && requestedPage > 0
       ? requestedPage
       : 1;
   const pages = Math.max(1, Math.ceil(rows.length / 50));
-  const shownSites = rows.slice(
-    (Math.min(page, pages) - 1) * 50,
-    Math.min(page, pages) * 50,
-  );
+  const page = Math.min(requested, pages);
+  const shownSites = rows.slice((page - 1) * 50, page * 50);
   const pageHref = (target: number) => {
     const query = new URLSearchParams();
     for (const key of [
@@ -249,7 +245,10 @@ export default async function SitesPage({
                         {site.canonicalUrl}
                       </p>
                       <p className="mt-2 text-xs text-[#657188]">
-                        {site.organizationName} · {monitoringState.detail}
+                        {site.organizationName} ·{" "}
+                        {site.included
+                          ? monitoringState.detail
+                          : "Hors quota, lecture seule."}
                       </p>
                       {attention.notes.length > 0 ? (
                         <ul className="mt-2 space-y-1 text-xs text-amber-100/80">

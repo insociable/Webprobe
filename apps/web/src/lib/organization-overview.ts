@@ -1,4 +1,6 @@
 import {
+  hostedPlans,
+  planFor,
   findingRemediations,
   findings,
   scans,
@@ -25,11 +27,12 @@ export async function getOrganizationOverview(
     .select()
     .from(sites)
     .where(eq(sites.organizationId, organizationId))
-    .orderBy(asc(sites.createdAt));
+    .orderBy(asc(sites.createdAt), asc(sites.id));
 
   if (organizationSites.length === 0) {
     return { access, sites: [] };
   }
+  const plan = await planFor(db, organizationId);
   const scheduleRows = await db
     .select({
       siteId: scanSchedules.siteId,
@@ -201,14 +204,16 @@ export async function getOrganizationOverview(
 
   return {
     access,
-    sites: organizationSites.map((site) => {
+    sites: organizationSites.map((site, index) => {
+      const included = plan === "community" || index < hostedPlans[plan].sites;
+      const schedule = included ? scheduleBySite.get(site.id) : undefined;
       const latestScan = latestBySite.get(site.id);
       if (!latestScan) {
         return {
           ...site,
-          monitoringScheduleEnabled:
-            scheduleBySite.get(site.id)?.enabled ?? false,
-          monitoringNextRunAt: scheduleBySite.get(site.id)?.nextRunAt ?? null,
+          included,
+          monitoringScheduleEnabled: schedule?.enabled ?? false,
+          monitoringNextRunAt: schedule?.nextRunAt ?? null,
           openFollowupCount: openFollowupsBySite.get(site.id) ?? 0,
           latestScan: null,
         };
@@ -221,9 +226,9 @@ export async function getOrganizationOverview(
 
       return {
         ...site,
-        monitoringScheduleEnabled:
-          scheduleBySite.get(site.id)?.enabled ?? false,
-        monitoringNextRunAt: scheduleBySite.get(site.id)?.nextRunAt ?? null,
+        included,
+        monitoringScheduleEnabled: schedule?.enabled ?? false,
+        monitoringNextRunAt: schedule?.nextRunAt ?? null,
         openFollowupCount: openFollowupsBySite.get(site.id) ?? 0,
         latestScan: {
           ...latestScan,

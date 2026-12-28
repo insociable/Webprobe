@@ -5,7 +5,9 @@ import { getOrganizationOverview } from "./organization-overview";
 import { canManageOrganization } from "./organization-permissions";
 import { getOrganizationVulnerabilitySummary } from "./vulnerability-intelligence";
 
-export async function getWorkspaceOverview() {
+export async function getWorkspaceOverview(
+  options: { organization?: string; includeVulnerabilities?: boolean } = {},
+) {
   const session = await requireCurrentSession();
   const memberships = await getUserMemberships(session.user.id);
 
@@ -19,14 +21,16 @@ export async function getWorkspaceOverview() {
         getOrganizationOverview(session.user.id, membership.organizationId),
       ),
     ),
-    Promise.all(
-      memberships.map((membership) =>
-        getOrganizationVulnerabilitySummary(
-          session.user.id,
-          membership.organizationId,
+    options.includeVulnerabilities === false
+      ? []
+      : Promise.all(
+          memberships.map((membership) =>
+            getOrganizationVulnerabilitySummary(
+              session.user.id,
+              membership.organizationId,
+            ),
+          ),
         ),
-      ),
-    ),
   ]);
   const sites = memberships.flatMap((membership, index) =>
     overviews[index]!.sites.map((site) => ({
@@ -37,7 +41,10 @@ export async function getWorkspaceOverview() {
     })),
   );
   const manageableMembership = memberships.find(
-    (membership) => membership.role !== "member",
+    (membership) =>
+      membership.role !== "member" &&
+      (!options.organization ||
+        membership.organizationId === options.organization),
   );
   const createSiteHref = manageableMembership
     ? `/organizations/${manageableMembership.organizationId}/sites/new`
@@ -45,6 +52,9 @@ export async function getWorkspaceOverview() {
 
   return {
     user: session.user,
+    organizations: memberships.map(
+      (m) => [m.organizationId, m.organizationName] as const,
+    ),
     sites,
     createSiteHref,
     scansInProgress: sites.filter(

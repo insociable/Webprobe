@@ -1,3 +1,6 @@
+import Link from "next/link";
+import { planFor, hostedPlans, usageFor } from "@agency-saas/db";
+import { db } from "@/lib/database";
 import { OrganizationReadSchema } from "@agency-saas/contracts";
 import { notFound } from "next/navigation";
 import { WorkspaceShell } from "@/components/product-shell";
@@ -35,6 +38,10 @@ export default async function NewSitePage({ params }: NewSitePageProps) {
     notFound();
   }
 
+  const plan = await planFor(db, organizationId);
+  const full =
+    plan !== "community" &&
+    (await usageFor(db, organizationId)).sites >= hostedPlans[plan].sites;
   return (
     <WorkspaceShell trail={[{ label: "Nouveau site" }]}>
       <section className="max-w-2xl">
@@ -48,7 +55,16 @@ export default async function NewSitePage({ params }: NewSitePageProps) {
         </p>
 
         <div className="am-panel mt-9 p-6 sm:p-8">
-          <SiteForm organizationId={organizationId} />
+          {full ? (
+            <p>
+              Vous avez atteint la limite de sites.{" "}
+              <Link href="/abonnement" className="underline">
+                Voir mon offre et mes quotas
+              </Link>
+            </p>
+          ) : (
+            <SiteForm organizationId={organizationId} />
+          )}
         </div>
 
         <p className="mt-5 max-w-xl text-xs leading-5 text-[#59647a]">

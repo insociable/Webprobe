@@ -1,4 +1,5 @@
 "use server";
+import { PlanLimitError } from "@agency-saas/db";
 
 import { OrganizationReadSchema, SiteReadSchema } from "@agency-saas/contracts";
 import { revalidatePath } from "next/cache";
@@ -13,6 +14,7 @@ export type PublicAuditActionState = {
 };
 
 function humanPublicAuditError(error: unknown): string {
+  if (error instanceof PlanLimitError) return error.message;
   if (error instanceof OrganizationAccessError) {
     return "Vous n’êtes pas autorisé à lancer cet audit.";
   }
