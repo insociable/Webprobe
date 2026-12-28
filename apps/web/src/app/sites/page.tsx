@@ -238,7 +238,7 @@ export default async function SitesPage({
                           {site.name}
                         </h3>
                         <span className="rounded-md border border-[#303a50] px-2 py-1 font-mono text-[10px] uppercase tracking-[0.08em] text-[#9aa6ba]">
-                          {monitoringState.label}
+                          {site.included ? monitoringState.label : "Hors quota"}
                         </span>
                       </div>
                       <p className="mt-2 break-all text-sm text-[#6f7b91]">
@@ -248,7 +248,7 @@ export default async function SitesPage({
                         {site.organizationName} ·{" "}
                         {site.included
                           ? monitoringState.detail
-                          : "Hors quota, lecture seule."}
+                          : "Suivi suspendu."}
                       </p>
                       {attention.notes.length > 0 ? (
                         <ul className="mt-2 space-y-1 text-xs text-amber-100/80">
@@ -263,10 +263,15 @@ export default async function SitesPage({
                       )}
                     </Link>
                     <Link
-                      href={attention.action.href}
+                      href={
+                        site.included ? attention.action.href : "/abonnement"
+                      }
                       className="mt-3 inline-block text-sm font-semibold text-[#8793ff]"
                     >
-                      {attention.action.label} →
+                      {site.included
+                        ? attention.action.label
+                        : "Consulter mon offre"}{" "}
+                      →
                     </Link>
                   </div>
 

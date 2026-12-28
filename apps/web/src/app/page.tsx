@@ -1,3 +1,4 @@
+import { billingConfig, acceptsSubscriptions } from "@/lib/billing-config";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { hostedPlans, plansEnabled, proPriceCents } from "@agency-saas/db";
@@ -34,6 +35,7 @@ const example = [
 
 export default function Home() {
   const hosted = plansEnabled();
+  const available = acceptsSubscriptions(billingConfig());
   return (
     <>
       <script
@@ -182,6 +184,12 @@ export default function Home() {
               ? "Choisissez votre offre"
               : "WebProbe est gratuit pendant le pilote"}
           </h2>
+          {hosted && !available && (
+            <p className="mt-3 text-[var(--muted-strong)]">
+              L’offre gratuite est ouverte. Les nouvelles souscriptions Pro sont
+              momentanément désactivées.
+            </p>
+          )}
           {!hosted && (
             <p className="mt-3 text-[var(--muted-strong)]">
               Voici les formules prévues pour le service hébergé. Les quotas

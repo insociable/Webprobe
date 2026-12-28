@@ -1,5 +1,8 @@
 import {
   historyStart,
+  deepWorkerConfigured,
+  hostedPlans,
+  usageFor,
   planFor,
   siteIncluded,
   siteAlertThresholds,
@@ -28,7 +31,18 @@ export async function getSiteScanHistory(
 
   const plan = await planFor(db, organizationId);
   const since = historyStart(plan);
-  const included = await siteIncluded(db, organizationId, siteId, plan);
+  const [included, usage] = await Promise.all([
+    siteIncluded(db, organizationId, siteId, plan),
+    plan === "community" ? null : usageFor(db, organizationId),
+  ]);
+  const deepMessage =
+    plan === "community"
+      ? null
+      : !deepWorkerConfigured()
+        ? "L’audit approfondi est indisponible sur cette instance."
+        : usage && usage.deep >= hostedPlans[plan].deep
+          ? "Quota mensuel d’audits approfondis atteint."
+          : null;
   const [threshold] =
     plan === "pro"
       ? await db
@@ -72,6 +86,7 @@ export async function getSiteScanHistory(
     scans: recentScans,
     plan,
     included,
+    deepMessage,
     threshold:
       plan === "free"
         ? "medium"

@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useActionState } from "react";
 import {
   startDeepScanAction,
@@ -15,11 +16,13 @@ const initialState: ManualScanActionState = {
 type ManualScanButtonProps = {
   organizationId: string;
   siteId: string;
+  deepMessage: string | null;
 };
 
 export function ManualScanButton({
   organizationId,
   siteId,
+  deepMessage,
 }: ManualScanButtonProps) {
   const standardAction = startManualScanAction.bind(
     null,
@@ -43,7 +46,16 @@ export function ManualScanButton({
         Actions immédiates
       </p>
       <p className="mt-1 text-sm leading-6 text-[#7f8a9f]">
-        Standard pour le contrôle courant, approfondi pour une analyse Deep.
+        {deepMessage ? (
+          <>
+            {deepMessage}{" "}
+            <Link href="/abonnement" className="underline">
+              Voir mon offre
+            </Link>
+          </>
+        ) : (
+          "Choisissez le suivi courant ou l’audit approfondi pour examiner les ressources et les performances."
+        )}
       </p>
       <div className="mt-3 flex flex-wrap gap-3">
         <form action={standardFormAction}>
@@ -56,7 +68,7 @@ export function ManualScanButton({
         </form>
         <form action={deepFormAction}>
           <button
-            disabled={standardPending || deepPending}
+            disabled={!!deepMessage || standardPending || deepPending}
             className="am-button-secondary disabled:cursor-not-allowed disabled:opacity-50"
           >
             {deepPending ? "Mise en file…" : "Lancer un scan approfondi"}

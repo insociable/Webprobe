@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import {
+  deepWorkerConfigured,
   hostedPlans,
   organizationBilling,
   planFor,
@@ -12,7 +13,7 @@ import { eq } from "drizzle-orm";
 import { WorkspaceShell } from "@/components/product-shell";
 import { getUserMemberships } from "@/lib/membership-context";
 import { getCurrentSession } from "@/lib/current-session";
-import { billingConfig } from "@/lib/billing-config";
+import { billingConfig, acceptsSubscriptions } from "@/lib/billing-config";
 import { db } from "@/lib/database";
 import { billingAction } from "./actions";
 
@@ -32,6 +33,7 @@ export default async function Subscription({
   if (!memberships.length) redirect("/onboarding?offre=pro");
   const { etat } = await searchParams;
   const config = billingConfig();
+  const canSubscribe = acceptsSubscriptions(config);
   const now = new Date();
   const workspaces = await Promise.all(
     memberships.map(async (membership) => {
@@ -130,6 +132,12 @@ export default async function Subscription({
                       </div>
                     ))}
                   </dl>
+                  {!deepWorkerConfigured() && (
+                    <p>
+                      Les audits approfondis sont actuellement indisponibles. Le
+                      compteur ne sera pas débité.
+                    </p>
+                  )}
                   {row.usage.sites > plan.sites && (
                     <p role="status">
                       Seuls les sites qui entrent dans le quota, par ordre
@@ -167,7 +175,8 @@ export default async function Subscription({
                     <p>
                       Le propriétaire de l’organisation gère la facturation.
                     </p>
-                  ) : !config ? (
+                  ) : !config ||
+                    (!row.billing?.subscription && !canSubscribe) ? (
                     <p>Les paiements sont désactivés sur cette instance.</p>
                   ) : (
                     <form action={billingAction}>
@@ -191,7 +200,7 @@ export default async function Subscription({
                 </>
               )}
               <Link
-                href="/sites"
+                href={"/sites?organization=" + organizationId}
                 className="inline-block underline underline-offset-4"
               >
                 Voir mes sites

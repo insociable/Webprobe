@@ -108,7 +108,7 @@ async function createFixture(
           ownershipGeneration: randomUUID(),
           ownershipVerifiedAt: new Date("2026-01-01T00:00:00.000Z"),
           ownershipRevalidatedAt: new Date("2026-01-01T00:00:00.000Z"),
-          ownershipExpiresAt: new Date("2027-01-01T00:00:00.000Z"),
+          ownershipExpiresAt: new Date(Date.now() + 365 * 86400000),
         }
       : {}),
   });

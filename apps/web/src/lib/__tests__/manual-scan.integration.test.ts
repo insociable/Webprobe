@@ -1,6 +1,8 @@
 import { randomUUID } from "node:crypto";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import {
+  usageFor,
+  PlanLimitError,
   memberships,
   organizations,
   scanDispatches,
@@ -72,7 +74,7 @@ async function createFixture() {
       ownershipGeneration: randomUUID(),
       ownershipVerifiedAt: new Date("2026-01-01T00:00:00.000Z"),
       ownershipRevalidatedAt: new Date("2026-01-01T00:00:00.000Z"),
-      ownershipExpiresAt: new Date("2027-01-01T00:00:00.000Z"),
+      ownershipExpiresAt: new Date(Date.now() + 365 * 86400000),
     },
     {
       id: pendingSiteId,
@@ -168,6 +170,30 @@ describeDatabase("manual scan creation", () => {
     }
   });
 
+  it("does not consume hosted credits when disabled, debits once after configuration and refuses a repeat", async () => {
+    const f = await createFixture();
+    vi.stubEnv("WEBPROBE_HOSTED_PLANS", "1");
+    vi.stubEnv("WEBPROBE_RUNTIME_ENV", "preproduction");
+    vi.stubEnv("WEBPROBE_INTERNAL_DEEP_WORKER", "disabled");
+    const run = () =>
+      createDeepScanForSite(f.ownerId, f.organizationId, f.activeSiteId);
+    try {
+      await db.delete(sites).where(eq(sites.id, f.pendingSiteId));
+      await expect(run()).rejects.toThrow("indisponible");
+      expect((await usageFor(db, f.organizationId)).deep).toBe(0);
+      vi.stubEnv("WEBPROBE_INTERNAL_DEEP_WORKER", "enabled");
+      const scan = await run();
+      await db
+        .update(scans)
+        .set({ status: "completed", completedAt: new Date() })
+        .where(eq(scans.id, scan.id));
+      await expect(run()).rejects.toBeInstanceOf(PlanLimitError);
+      expect((await usageFor(db, f.organizationId)).deep).toBe(1);
+    } finally {
+      vi.unstubAllEnvs();
+      await cleanupFixture(f.organizationId, [f.ownerId, f.memberId]);
+    }
+  });
   it("creates a Deep scan and durable dispatch from the existing verified site", async () => {
     const fixture = await createFixture();
 

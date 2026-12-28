@@ -1,5 +1,6 @@
 import {
   hostedPlans,
+  historyStart,
   planFor,
   findingRemediations,
   findings,
@@ -8,7 +9,7 @@ import {
   sites,
 } from "@agency-saas/db";
 import { canCompareNewFinding } from "@agency-saas/contracts";
-import { and, asc, desc, eq, inArray, notInArray, sql } from "drizzle-orm";
+import { and, asc, desc, eq, gte, inArray, notInArray, sql } from "drizzle-orm";
 import { db } from "./database";
 import { requireOrganizationAccess } from "./organization-site-service";
 
@@ -33,6 +34,7 @@ export async function getOrganizationOverview(
     return { access, sites: [] };
   }
   const plan = await planFor(db, organizationId);
+  const since = historyStart(plan);
   const scheduleRows = await db
     .select({
       siteId: scanSchedules.siteId,
@@ -82,6 +84,7 @@ export async function getOrganizationOverview(
               eq(scans.organizationId, organizationId),
               eq(scans.status, "completed"),
               notInArray(scans.id, latestScanIds),
+              since ? gte(scans.queuedAt, since) : undefined,
             ),
           )
           .orderBy(

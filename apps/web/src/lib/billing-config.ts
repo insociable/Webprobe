@@ -1,4 +1,4 @@
-import { plansEnabled } from "@agency-saas/db";
+import { plansEnabled, deepWorkerConfigured } from "@agency-saas/db";
 
 // A test customer must never grant access to a production workspace.
 export function billingConfig() {
@@ -39,3 +39,13 @@ export function billingConfig() {
   }
 }
 export type BillingConfig = NonNullable<ReturnType<typeof billingConfig>>;
+
+// Subscription management stays available when new sales are paused.
+export function acceptsSubscriptions(config: BillingConfig | null) {
+  return (
+    !!config &&
+    (!config.live ||
+      (process.env.WEBPROBE_RUNTIME_ENV === "production" &&
+        deepWorkerConfigured()))
+  );
+}

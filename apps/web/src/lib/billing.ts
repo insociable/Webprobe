@@ -5,7 +5,7 @@ import {
   organizationBilling,
   proPriceCents,
 } from "@agency-saas/db";
-import type { BillingConfig } from "./billing-config";
+import { acceptsSubscriptions, type BillingConfig } from "./billing-config";
 import { db } from "./database";
 import { OrganizationAccessError } from "./organization-site-service";
 
@@ -49,7 +49,16 @@ async function currentSubscription(
       sub.customer === record.customerId,
   );
   // Never guess which subscription to bill if an operator has created duplicates.
-  if (matches.length > 1 || (!matches.length && result.has_more))
+  if (
+    matches.length > 1 ||
+    result.has_more ||
+    result.data.some(
+      (sub) =>
+        sub.status !== "canceled" &&
+        sub.status !== "incomplete_expired" &&
+        !matches.includes(sub),
+    )
+  )
     throw new Error("Subscription review required");
   return matches[0];
 }
@@ -134,6 +143,8 @@ export async function openBilling(
       .for("update");
     let record = existing;
     if (!record) {
+      if (!acceptsSubscriptions(config))
+        throw new Error("Hosted features not configured");
       const customer = await stripe.customers.create(
         { email: user.email, metadata: { organizationId: org } },
         { idempotencyKey: "webprobe:customer:" + org },
@@ -151,6 +162,8 @@ export async function openBilling(
       });
       return portal.url;
     }
+    if (!acceptsSubscriptions(config))
+      throw new Error("Hosted features not configured");
     const price = await stripe.prices.retrieve(config.price);
     if (!price.active || !verifyPrice(price, config))
       throw new Error("Billing configuration mismatch");

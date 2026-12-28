@@ -50,7 +50,7 @@ async function createFixture(options?: {
     ownershipGeneration: randomUUID(),
     ownershipVerifiedAt: new Date("2026-01-01T00:00:00.000Z"),
     ownershipRevalidatedAt: new Date("2026-01-01T00:00:00.000Z"),
-    ownershipExpiresAt: new Date("2027-01-01T00:00:00.000Z"),
+    ownershipExpiresAt: new Date(Date.now() + 365 * 86400000),
   });
   await db.insert(scanSchedules).values({
     id: scheduleId,
@@ -79,14 +79,12 @@ describeDatabase("scheduled scan coordinator persistence", () => {
     });
     vi.stubEnv("WEBPROBE_HOSTED_PLANS", "1");
     try {
-      await db
-        .insert(sites)
-        .values({
-          organizationId: fixture.organizationId,
-          name: "First",
-          canonicalUrl: "https://first.example/",
-          createdAt: new Date("2020-01-01"),
-        });
+      await db.insert(sites).values({
+        organizationId: fixture.organizationId,
+        name: "First",
+        canonicalUrl: "https://first.example/",
+        createdAt: new Date("2020-01-01"),
+      });
       const result = await claimDueScheduledScans(now);
       expect(result.created).toHaveLength(0);
       const [row] = await db

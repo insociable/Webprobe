@@ -13,6 +13,15 @@ export function plansEnabled() {
   return process.env.WEBPROBE_HOSTED_PLANS === "1";
 }
 
+// Both processes must read the same deployment settings. Never take these from a job.
+export function deepWorkerConfigured(env: NodeJS.ProcessEnv = process.env) {
+  return (
+    (env.WEBPROBE_RUNTIME_ENV === "preproduction" ||
+      env.WEBPROBE_RUNTIME_ENV === "production") &&
+    env.WEBPROBE_INTERNAL_DEEP_WORKER === "enabled"
+  );
+}
+
 type Reader = Pick<DatabaseConnection["db"], "select">;
 type Tx = Parameters<Parameters<DatabaseConnection["db"]["transaction"]>[0]>[0];
 

@@ -1,4 +1,4 @@
-import { planFor } from "@agency-saas/db";
+import { planFor, historyStart } from "@agency-saas/db";
 import {
   findings,
   organizations,
@@ -10,7 +10,7 @@ import {
   hashReportShareToken,
   isReportShareToken,
 } from "@agency-saas/security";
-import { and, desc, eq, gt, isNotNull, isNull, lt } from "drizzle-orm";
+import { and, desc, eq, gt, gte, isNotNull, isNull, lt } from "drizzle-orm";
 import { db } from "./database";
 import { compareScanFindings } from "./scan-comparison";
 import { getPrimaryScreenshotArtifactForScope } from "./scan-artifact-service";
@@ -82,7 +82,9 @@ export async function getPublicReportByToken(token: string, now = new Date()) {
     return null;
   }
 
-  const free = (await planFor(db, row.organizationId, now)) === "free";
+  const plan = await planFor(db, row.organizationId, now);
+  const free = plan === "free";
+  const since = historyStart(plan, now);
   const currentFindings = await loadFindings(row.organizationId, row.scanId);
   const [previousScan] = await db
     .select({ id: scans.id, summary: scans.summary })
@@ -95,6 +97,7 @@ export async function getPublicReportByToken(token: string, now = new Date()) {
         eq(scans.status, "completed"),
         isNotNull(scans.completedAt),
         lt(scans.completedAt, row.completedAt),
+        since ? gte(scans.queuedAt, since) : undefined,
       ),
     )
     .orderBy(desc(scans.completedAt), desc(scans.queuedAt))

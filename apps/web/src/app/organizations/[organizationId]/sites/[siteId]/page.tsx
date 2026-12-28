@@ -211,7 +211,8 @@ export default async function SitePage({
     <WorkspaceShell trail={[{ label: history.site.name }]}>
       {!history.included && (
         <p role="status" className="am-panel mb-5 p-4">
-          Ce site est en lecture seule. La capacité de votre offre est dépassée.{" "}
+          Aucun nouveau scan ne sera lancé pour ce site. La capacité de votre
+          offre est dépassée.{" "}
           <Link className="underline" href="/abonnement">
             Voir mon offre
           </Link>
@@ -251,10 +252,12 @@ export default async function SitePage({
             />
             <span>
               <strong className="font-semibold text-[#dfe5f2]">
-                {monitoringState.label}
+                {history.included ? monitoringState.label : "Hors quota"}
               </strong>
               <span className="ml-2 text-[#7f8a9f]">
-                {monitoringState.detail}
+                {history.included
+                  ? monitoringState.detail
+                  : "Le suivi est suspendu pour ce site."}
               </span>
             </span>
           </div>
@@ -326,7 +329,11 @@ export default async function SitePage({
           ) : null}
 
           {ownershipCurrent && canManage && !activeScan ? (
-            <ManualScanButton organizationId={organizationId} siteId={siteId} />
+            <ManualScanButton
+              deepMessage={history.deepMessage}
+              organizationId={organizationId}
+              siteId={siteId}
+            />
           ) : null}
         </div>
       </section>
@@ -493,7 +500,7 @@ export default async function SitePage({
             </p>
           </div>
           <span className="w-fit rounded-md border border-[#303a50] px-2.5 py-1 font-mono text-xs uppercase tracking-[0.08em] text-[#9aa6ba]">
-            {monitoringState.label}
+            {history.included ? monitoringState.label : "Hors quota"}
           </span>
         </div>
         {history.included ? (

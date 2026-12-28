@@ -11,7 +11,7 @@ import type Stripe from "stripe";
 import { eq } from "drizzle-orm";
 import { db } from "../database";
 import { openBilling, refreshCustomer, stripeClient } from "../billing";
-import { billingConfig } from "../billing-config";
+import { billingConfig, acceptsSubscriptions } from "../billing-config";
 import { POST } from "../../app/api/stripe/webhook/route";
 
 function local() {
@@ -33,6 +33,13 @@ describe("Stripe checks", () => {
     expect(billingConfig()).toBeNull();
     vi.stubEnv("WEBPROBE_STRIPE_LIVE", "1");
     expect(billingConfig()?.live).toBe(true);
+    vi.stubEnv("WEBPROBE_RUNTIME_ENV", "preproduction");
+    vi.stubEnv("WEBPROBE_INTERNAL_DEEP_WORKER", "enabled");
+    expect(acceptsSubscriptions(billingConfig())).toBe(false);
+    vi.stubEnv("WEBPROBE_RUNTIME_ENV", "production");
+    expect(acceptsSubscriptions(billingConfig())).toBe(true);
+    vi.stubEnv("WEBPROBE_INTERNAL_DEEP_WORKER", "disabled");
+    expect(acceptsSubscriptions(billingConfig())).toBe(false);
     vi.stubEnv("STRIPE_WEBHOOK_SECRET", "");
     expect(billingConfig()).toBeNull();
   });
@@ -169,6 +176,9 @@ suite("Hosted billing", () => {
       current.items.data[0].quantity = 1;
       await refresh();
       expect(await planFor(db, org)).toBe("pro");
+      result.data = [current, { ...current, id: "duplicate" }];
+      await expect(refresh()).rejects.toThrow("review required");
+      result.data = [current];
       current.status = "canceled";
       await refresh();
       await refresh();

@@ -4,14 +4,35 @@ import { requireCurrentSession } from "@/lib/current-session";
 
 const faq = [
   {
+    question: "Comment fonctionne la formule gratuite ?",
+    answer:
+      "Sur le service hébergé avec quotas, chaque organisation dispose d’un site et d’un audit approfondi par mois. La page Mon offre affiche la formule active, le nombre de sites enregistrés et les crédits utilisés. Les sites en attente de vérification occupent une place.",
+  },
+  {
+    question: "À quel moment un audit est-il décompté ?",
+    answer:
+      "Un audit approfondi est décompté lorsque sa mise en file est enregistrée, y compris si son exécution échoue ensuite. Les scans standards restent soumis à leurs propres limites de fréquence. Le compteur se renouvelle le premier jour du mois à 00 h UTC. Un changement de formule conserve la consommation du mois.",
+  },
+  {
+    question: "Que deviennent mes sites si je quitte Pro ?",
+    answer:
+      "Une fois les droits Pro expirés, seul le premier site ajouté conserve la possibilité de lancer des scans. Les autres restent consultables, dans les limites de conservation applicables. Les planifications suspendues reprennent lorsque le quota le permet et que la vérification DNS reste valide.",
+  },
+  {
+    question: "Comment préparer le bilan d’un client ?",
+    answer:
+      "Avec Pro ou l’édition communautaire, ouvrez la fiche du site et choisissez Bilan mensuel. Sélectionnez d’abord le mois, ajoutez si besoin votre logo et une note, puis imprimez en PDF. Le logo et la note restent dans votre navigateur jusqu’au rechargement. Le rapport sépare les différents types de scans afin de comparer des périmètres similaires.",
+  },
+
+  {
     question: "Pourquoi n’y a-t-il pas de mot de passe ?",
     answer:
-      "WebProbe utilise une connexion sans mot de passe : un code OTP à usage unique est envoyé à l’adresse e-mail à chaque connexion. La sécurité du compte dépend donc aussi de celle de la messagerie utilisée ; l’activation de la MFA sur cette boîte est recommandée.",
+      "Vous recevez un code à usage unique par e-mail pour chaque connexion. Pensez à activer la double authentification sur votre messagerie.",
   },
   {
     question: "Qu’est-ce qu’un Public Audit ?",
     answer:
-      "Un Public Audit est un scan one-shot, passif et borné de ressources accessibles publiquement. Il respecte les limites de crawl et robots.txt et ne réalise pas de pentest actif.",
+      "L’audit public vérifie ponctuellement les ressources accessibles à tout visiteur. Il respecte les limites de consultation et les consignes du fichier robots.txt.",
   },
   {
     question: "Quelle différence entre Public Audit et monitoring ?",
@@ -26,7 +47,7 @@ const faq = [
   {
     question: "Quelle différence entre un scan et un scan approfondi ?",
     answer:
-      "Les deux sont disponibles après la même vérification DNS du domaine. « Lancer un scan » utilise le monitoring standard. « Lancer un scan approfondi » utilise le moteur Deep V3 avec ses transports réseau gardés, ses budgets, ses checks et ses preuves techniques. Un seul scan peut être actif à la fois pour un site.",
+      "Les deux sont disponibles après la même vérification DNS du domaine. « Lancer un scan » utilise le monitoring standard. « Lancer un scan approfondi » examine notamment les ressources, les cookies et les performances lorsque cette fonctionnalité est activée. Un seul scan peut être actif à la fois pour un site.",
   },
   {
     question: "Comment fonctionne le score ?",
