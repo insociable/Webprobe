@@ -70,6 +70,8 @@ async function runTarget(env: NodeJS.ProcessEnv): Promise<void> {
       "run",
       "--passWithNoTests",
       "--no-file-parallelism",
+      "--exclude",
+      "dist/**",
       ...extraTestArgs,
     ],
     workerRoot,
@@ -143,7 +145,10 @@ try {
     maxRetriesPerRequest: 1,
   });
   try {
-    await redis.flushdb();
+    if ((await redis.dbsize()) !== 0)
+      throw new Error(
+        "Valkey DB 15 is not empty. Use a dedicated test instance.",
+      );
   } finally {
     await redis.quit();
   }
@@ -160,19 +165,6 @@ try {
 } catch (error) {
   primaryError = error;
 } finally {
-  try {
-    const redis = new Redis(testRedisUrl.toString(), {
-      maxRetriesPerRequest: 1,
-    });
-    try {
-      await redis.flushdb();
-    } finally {
-      await redis.quit();
-    }
-  } catch (cleanupError) {
-    if (!primaryError) primaryError = cleanupError;
-  }
-
   if (createdDatabase) {
     try {
       const admin = postgres(adminDatabaseUrl.toString(), {
