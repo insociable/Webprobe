@@ -1,3 +1,4 @@
+import { planFor, siteAlertThresholds } from "@agency-saas/db";
 import {
   findingRemediationEvents,
   findingRemediations,
@@ -558,14 +559,27 @@ export async function persistScanCompletion(
         )
       : [];
 
+    const plan = await planFor(tx, context.organizationId);
     const recipients = await tx
       .select({
         userId: users.id,
         email: users.email,
-        minimumSeverity: memberships.scanAlertMinimumSeverity,
+        minimumSeverity:
+          plan === "community"
+            ? memberships.scanAlertMinimumSeverity
+            : plan === "free"
+              ? sql<string>`'medium'`
+              : sql<string>`coalesce(${siteAlertThresholds.minimumSeverity}, ${memberships.scanAlertMinimumSeverity})`,
       })
       .from(memberships)
       .innerJoin(users, eq(memberships.userId, users.id))
+      .leftJoin(
+        siteAlertThresholds,
+        and(
+          eq(siteAlertThresholds.siteId, context.siteId),
+          eq(siteAlertThresholds.membershipId, memberships.id),
+        ),
+      )
       .where(
         and(
           eq(memberships.organizationId, context.organizationId),

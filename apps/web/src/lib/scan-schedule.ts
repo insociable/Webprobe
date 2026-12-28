@@ -1,3 +1,4 @@
+import { requireSiteSeat } from "@agency-saas/db";
 import {
   WeeklyScanScheduleInputSchema,
   type WeeklyScanScheduleInput,
@@ -74,6 +75,7 @@ export async function setWeeklyScanScheduleForSite(
 
   const data = WeeklyScanScheduleInputSchema.parse(input);
   if (data.enabled) {
+    await requireSiteSeat(db, organizationId, siteId);
     if (site.status !== "active" || !site.verifiedAt) {
       throw new ScanScheduleError(
         "Site must be verified and active",

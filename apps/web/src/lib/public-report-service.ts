@@ -1,3 +1,4 @@
+import { planFor } from "@agency-saas/db";
 import {
   findings,
   organizations,
@@ -81,6 +82,7 @@ export async function getPublicReportByToken(token: string, now = new Date()) {
     return null;
   }
 
+  const free = (await planFor(db, row.organizationId, now)) === "free";
   const currentFindings = await loadFindings(row.organizationId, row.scanId);
   const [previousScan] = await db
     .select({ id: scans.id, summary: scans.summary })
@@ -116,8 +118,8 @@ export async function getPublicReportByToken(token: string, now = new Date()) {
   );
   return {
     branding: {
-      name: row.brandName ?? row.organizationName,
-      accentColor: row.accentColor,
+      name: free ? "WebProbe" : (row.brandName ?? row.organizationName),
+      accentColor: free ? "#6d7cff" : row.accentColor,
     },
     site: {
       name: row.siteName,

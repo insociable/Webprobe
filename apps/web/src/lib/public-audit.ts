@@ -1,3 +1,4 @@
+import { requireSiteSeat } from "@agency-saas/db";
 import { scanDispatches, scans, sites } from "@agency-saas/db";
 import { and, desc, eq, gte, inArray, sql } from "drizzle-orm";
 import { db } from "./database";
@@ -65,6 +66,7 @@ export async function createPublicAuditForSite(
         sql`select pg_advisory_xact_lock(hashtextextended(${`public-audit:domain:${hostname}`}, 0))`,
       );
 
+      await requireSiteSeat(tx, organizationId, siteId, now);
       const [hourlyUsage] = await tx
         .select({ count: sql<number>`count(*)::int` })
         .from(scans)

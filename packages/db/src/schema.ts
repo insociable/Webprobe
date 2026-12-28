@@ -1475,3 +1475,54 @@ export const siteVulnerabilityMatches = pgTable(
     ),
   ],
 );
+
+// Billing is private to the server. Keep it separate from organization DTOs.
+export const organizationBilling = pgTable("organization_billing", {
+  organizationId: uuid("organization_id")
+    .primaryKey()
+    .references(() => organizations.id, { onDelete: "cascade" }),
+  customerId: text("customer_id").notNull().unique(),
+  subscriptionId: text("subscription_id").unique(),
+  checkoutId: text("checkout_id"),
+  proUntil: timestamp("pro_until", { withTimezone: true }),
+  cancelAtPeriodEnd: boolean("cancel_at_period_end").default(false).notNull(),
+  updatedAt: timestamp("updated_at", { withTimezone: true })
+    .defaultNow()
+    .notNull(),
+});
+
+// The counter survives deleting and replacing a site.
+export const deepUsage = pgTable(
+  "deep_usage",
+  {
+    organizationId: uuid("organization_id")
+      .notNull()
+      .references(() => organizations.id, { onDelete: "cascade" }),
+    month: text("month").notNull(),
+    used: integer("used").notNull(),
+  },
+  (t) => [
+    uniqueIndex("deep_usage_org_month").on(t.organizationId, t.month),
+    check("deep_usage_positive", sql`${t.used} > 0`),
+  ],
+);
+
+export const siteAlertThresholds = pgTable(
+  "site_alert_thresholds",
+  {
+    membershipId: uuid("membership_id")
+      .notNull()
+      .references(() => memberships.id, { onDelete: "cascade" }),
+    siteId: uuid("site_id")
+      .notNull()
+      .references(() => sites.id, { onDelete: "cascade" }),
+    minimumSeverity: severity("minimum_severity").notNull(),
+  },
+  (t) => [
+    uniqueIndex("alert_threshold_member_site").on(t.membershipId, t.siteId),
+    check(
+      "alert_threshold_allowed",
+      sql`${t.minimumSeverity} in ('medium','high','critical')`,
+    ),
+  ],
+);

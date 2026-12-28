@@ -1,3 +1,10 @@
+import {
+  historyStart,
+  planFor,
+  siteIncluded,
+  siteAlertThresholds,
+} from "@agency-saas/db";
+import { gte, sql } from "drizzle-orm";
 import { findings, scanArtifacts, scanCheckRuns, scans } from "@agency-saas/db";
 import { and, desc, eq, isNotNull, lt } from "drizzle-orm";
 import { db } from "./database";
@@ -19,6 +26,21 @@ export async function getSiteScanHistory(
     return null;
   }
 
+  const plan = await planFor(db, organizationId);
+  const since = historyStart(plan);
+  const included = await siteIncluded(db, organizationId, siteId, plan);
+  const [threshold] =
+    plan === "pro"
+      ? await db
+          .select({ level: siteAlertThresholds.minimumSeverity })
+          .from(siteAlertThresholds)
+          .where(
+            and(
+              eq(siteAlertThresholds.membershipId, access.membershipId),
+              eq(siteAlertThresholds.siteId, siteId),
+            ),
+          )
+      : [];
   const recentScans = await db
     .select({
       id: scans.id,
@@ -26,22 +48,34 @@ export async function getSiteScanHistory(
       trigger: scans.trigger,
       scanMode: scans.scanMode,
       pageCount: scans.pageCount,
-      summary: scans.summary,
+      summary: sql<
+        Record<string, unknown>
+      >`jsonb_build_object('findingCount', ${scans.summary}->'findingCount')`,
       queuedAt: scans.queuedAt,
       startedAt: scans.startedAt,
       completedAt: scans.completedAt,
     })
     .from(scans)
     .where(
-      and(eq(scans.organizationId, organizationId), eq(scans.siteId, siteId)),
+      and(
+        eq(scans.organizationId, organizationId),
+        eq(scans.siteId, siteId),
+        since ? gte(scans.queuedAt, since) : undefined,
+      ),
     )
-    .orderBy(desc(scans.queuedAt))
-    .limit(20);
+    .orderBy(desc(scans.queuedAt), desc(scans.id))
+    .limit(plan === "community" ? 20 : plan === "pro" ? 200 : 100);
 
   return {
     access,
     site,
     scans: recentScans,
+    plan,
+    included,
+    threshold:
+      plan === "free"
+        ? "medium"
+        : (threshold?.level ?? access.scanAlertMinimumSeverity),
   };
 }
 
@@ -59,6 +93,7 @@ export async function getScanDetailsForSite(
     return null;
   }
 
+  const since = historyStart(await planFor(db, organizationId));
   const scanRows = await db
     .select()
     .from(scans)
@@ -135,6 +170,7 @@ export async function getScanDetailsForSite(
           eq(scans.organizationId, organizationId),
           eq(scans.siteId, siteId),
           eq(scans.scanMode, scan.scanMode),
+          since ? gte(scans.queuedAt, since) : undefined,
           eq(scans.status, "completed"),
           isNotNull(scans.completedAt),
           lt(scans.completedAt, scan.completedAt),
@@ -157,6 +193,7 @@ export async function getScanDetailsForSite(
               eq(scans.organizationId, organizationId),
               eq(scans.siteId, siteId),
               eq(scans.scanMode, scan.scanMode),
+              since ? gte(scans.queuedAt, since) : undefined,
               eq(scans.status, "completed"),
               isNotNull(scans.completedAt),
               lt(scans.completedAt, scan.completedAt),
