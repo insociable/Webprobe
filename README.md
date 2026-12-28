@@ -10,7 +10,7 @@ L'instance officielle actuellement déployée est : `https://webprobe.fr`.
 
 Par défaut, le pilote et les installations autonomes conservent le fonctionnement communautaire, sans quotas commerciaux ni facturation. La [revue du 28 décembre 2026](docs/operations/audit-webprobe-2026-12-28.md) présente la migration, les vérifications et la procédure de retour arrière.
 
-Pour une instance hébergée, appliquer les migrations puis synchroniser `WEBPROBE_HOSTED_PLANS=1` sur le Web et le worker. La formule gratuite comprend un site et un audit approfondi par mois. Pro, proposé à 19 € HT par mois et par organisation, porte ces limites à dix et inclut les seuils par site et les bilans mensuels personnalisés. Les paiements demandent une configuration Stripe séparée. Les rapports publics restent soumis à leur propre politique de conservation.
+Pour une instance hébergée, appliquer les migrations puis synchroniser `WEBPROBE_HOSTED_PLANS=1` sur le Web et le worker. La formule gratuite comprend un site et un audit approfondi par mois. Pro, proposé à 30 € TTC par mois et par organisation, porte ces limites à dix et inclut les seuils par site et les bilans mensuels personnalisés. Les paiements demandent une configuration Stripe séparée. Les rapports publics restent soumis à leur propre politique de conservation.
 
 - `/exemple` présente un bilan fictif accessible sans compte.
 - `/abonnement` indique l’utilisation de chaque organisation et les moyens de gérer son offre.

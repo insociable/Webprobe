@@ -21,7 +21,7 @@ function verifyPrice(price: Stripe.Price, config: BillingConfig) {
     price.livemode === config.live &&
     price.currency === "eur" &&
     price.unit_amount === proPriceCents &&
-    price.tax_behavior === "exclusive" &&
+    price.tax_behavior === "inclusive" &&
     price.recurring?.interval === "month" &&
     price.recurring.interval_count === 1 &&
     price.recurring.usage_type === "licensed"

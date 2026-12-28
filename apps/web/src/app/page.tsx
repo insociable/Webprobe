@@ -4,7 +4,7 @@ import Link from "next/link";
 import { hostedPlans, plansEnabled, proPriceCents } from "@agency-saas/db";
 import { ProductMark } from "@/components/product-mark";
 import { ThemeToggle } from "@/components/theme-toggle";
-import { BitcoinDonation } from "./bitcoin-donation";
+import { ReportPreview } from "./report-preview";
 
 export const metadata: Metadata = {
   alternates: { canonical: "/" },
@@ -15,24 +15,17 @@ export const dynamic = "force-dynamic";
 const features = [
   [
     "Premier audit",
-    "Ajoutez votre site après connexion par e-mail. Vérifiez les liens, les redirections, les titres et les en-têtes HTTP observés, sans toucher au DNS.",
+    "Indiquez l’adresse de votre site. Repérez les liens cassés, les redirections et les titres manquants dans le premier rapport.",
   ],
   [
     "Suivi hebdomadaire",
-    "Validez votre domaine avec une entrée DNS TXT. Planifiez les contrôles, comparez deux scans et recevez un e-mail en cas de dégradation.",
+    "Après vérification du domaine, comparez deux audits et activez les alertes par e-mail pour suivre les dégradations de semaine en semaine.",
   ],
   [
     "Audit approfondi",
     "Sur un domaine vérifié, examinez les cookies, les ressources et les performances. Comparez les technologies détectées aux vulnérabilités connues.",
   ],
 ];
-const example = [
-  ["03 nov.", "/devis", "200", "Disponible"],
-  ["10 nov.", "/devis", "404", "Lien cassé"],
-  ["10 nov.", "/demande-de-devis", "200", "Corrigé"],
-  ["24 nov.", "/demande-de-devis", "200", "Confirmé"],
-];
-
 export default function Home() {
   const hosted = plansEnabled();
   const available = acceptsSubscriptions(billingConfig());
@@ -48,7 +41,7 @@ export default function Home() {
             url: "https://webprobe.fr/",
             applicationCategory: "DeveloperApplication",
             description:
-              "Audit technique de sites web et suivi des changements.",
+              "Audit de sites web, suivi hebdomadaire et rapports de correction pour les indépendants, commerces et agences.",
           }),
         }}
       />
@@ -56,12 +49,12 @@ export default function Home() {
         <ProductMark />
         <nav
           aria-label="Navigation principale"
-          className="flex items-center gap-6 text-sm font-medium"
+          className="flex items-center gap-3 text-sm font-medium sm:gap-6"
         >
           <a className="hidden sm:inline" href="#fonctionnement">
             Fonctionnement
           </a>
-          <a className="hidden sm:inline" href="#offres">
+          <a className="inline" href="#offres">
             Offres
           </a>
           <div className="hidden md:block">
@@ -75,69 +68,29 @@ export default function Home() {
       <main id="contenu-principal" tabIndex={-1}>
         <section className="wp-wrap grid gap-12 py-14 lg:grid-cols-[1.05fr_1fr] lg:items-center lg:py-24">
           <div className="min-w-0">
-            <p className="am-kicker">Audit web et suivi de sites</p>
+            <p className="am-kicker">Audit web et suivi hebdomadaire</p>
             <h1 className="wp-title mt-5">
               Voyez ce qui change. <span>Corrigez ce qui compte.</span>
             </h1>
             <p className="mt-6 max-w-xl text-lg leading-8 text-[var(--muted-strong)]">
-              Un site peut rester en ligne avec un lien de devis cassé. WebProbe
-              vous aide à repérer les erreurs, à les corriger et à montrer le
-              résultat à vos clients.
+              Une photo de produit qui disparaît, un lien de devis cassé, un
+              titre manquant… WebProbe repère les erreurs sur votre site ou ceux
+              de vos clients et vous aide à vérifier les corrections.
             </p>
             <div className="mt-8 flex flex-wrap gap-3">
               <Link href="/sign-in" className="am-button-primary">
                 Lancer mon audit gratuit <span aria-hidden="true">→</span>
               </Link>
-              <Link href="/exemple" className="am-button-secondary">
-                Voir un exemple de rapport
-              </Link>
+              <a href="#exemples" className="am-button-secondary">
+                Voir les exemples
+              </a>
             </div>
             <p className="mt-4 text-sm leading-6 text-[var(--muted-strong)]">
               Un code par e-mail suffit pour commencer. Aucune modification DNS
               pour le premier audit.
             </p>
           </div>
-          <article className="am-panel min-w-0 p-5 sm:p-8">
-            <p className="am-kicker">Exemple fictif • Novembre</p>
-            <h2 className="mt-4 text-2xl font-semibold tracking-tight">
-              Le bouton « Devis » fonctionne à nouveau.
-            </h2>
-            <p className="my-4 text-sm text-[var(--muted-strong)]">
-              menuiserie.example
-            </p>
-            <ol className="divide-y divide-[var(--line)] border-y border-[var(--line)]">
-              {example.map(([date, path, code, state]) => (
-                <li
-                  key={state}
-                  className="grid grid-cols-[auto_1fr] items-center gap-x-4 gap-y-1 py-4 sm:grid-cols-[auto_1fr_auto]"
-                >
-                  <span className="font-mono text-xs text-[var(--muted-strong)]">
-                    {date}
-                  </span>
-                  <div className="min-w-0">
-                    <span className="font-semibold">{state}</span>
-                    <code className="block break-all text-xs text-[var(--muted-strong)]">
-                      {path}
-                    </code>
-                  </div>
-                  <span
-                    className={
-                      "col-start-2 text-sm font-semibold sm:col-start-auto " +
-                      (code === "404" ? "wp-error" : "wp-good")
-                    }
-                  >
-                    HTTP {code}
-                  </span>
-                </li>
-              ))}
-            </ol>
-            <Link
-              href="/exemple"
-              className="mt-5 inline-block text-sm font-semibold underline underline-offset-4"
-            >
-              Lire le bilan complet →
-            </Link>
-          </article>
+          <ReportPreview />
         </section>
         <section
           id="fonctionnement"
@@ -186,8 +139,8 @@ export default function Home() {
           </h2>
           {hosted && !available && (
             <p className="mt-3 text-[var(--muted-strong)]">
-              L’offre gratuite est ouverte. Les nouvelles souscriptions Pro sont
-              momentanément désactivées.
+              Commencez gratuitement avec un site. Les nouvelles souscriptions
+              Pro sont momentanément désactivées.
             </p>
           )}
           {!hosted && (
@@ -207,16 +160,21 @@ export default function Home() {
                 >
                   <h3 className="am-kicker">{plan.label}</h3>
                   <p className="my-3 text-3xl font-semibold">
-                    {pro ? proPriceCents / 100 : 0} €{" "}
+                    {pro ? proPriceCents / 100 + " € TTC" : "0 €"}{" "}
                     <span className="text-base font-normal text-[var(--muted-strong)]">
-                      {pro ? "HT par mois et par organisation" : "par mois"}
+                      {pro ? "par mois et par organisation" : "par mois"}
                     </span>
+                  </p>
+                  <p className="mb-5 text-sm font-medium">
+                    {pro
+                      ? `Jusqu’à ${plan.sites} sites inclus, soit ${proPriceCents / 100 / plan.sites} € TTC par site et par mois pour ${plan.sites} sites.`
+                      : "Pour suivre votre premier site sans carte bancaire."}
                   </p>
                   <ul className="mb-7 grow space-y-3 leading-6 text-[var(--muted-strong)]">
                     <li>
-                      {pro ? "Jusqu’à " : ""}
-                      {plan.sites} {pro ? "sites" : "site"} et suivi
-                      hebdomadaire
+                      {pro
+                        ? "Suivi hebdomadaire et alertes e-mail"
+                        : "1 site avec suivi hebdomadaire"}
                     </li>
                     <li>
                       {plan.deep}{" "}
@@ -235,14 +193,20 @@ export default function Home() {
                   </ul>
                   <Link
                     href={
-                      pro ? (hosted ? "/abonnement" : "/exemple") : "/sign-in"
+                      pro
+                        ? available
+                          ? "/abonnement"
+                          : "/exemple?profil=agence"
+                        : "/sign-in"
                     }
                     className={
-                      pro ? "am-button-primary" : "am-button-secondary"
+                      pro && !available
+                        ? "am-button-secondary"
+                        : "am-button-primary"
                     }
                   >
                     {pro
-                      ? hosted
+                      ? available
                         ? "Accéder à mon abonnement"
                         : "Découvrir le bilan mensuel"
                       : "Commencer gratuitement"}
@@ -257,15 +221,23 @@ export default function Home() {
             toutes les offres.
           </p>
         </section>
-        <BitcoinDonation />
       </main>
       <footer className="wp-wrap flex flex-wrap items-center justify-between gap-4 border-t border-[var(--line)] py-8 text-sm text-[var(--muted-strong)]">
-        <a href="https://github.com/insociable/Webprobe" className="underline">
-          Code source sur GitHub
-        </a>
-        <a href="/api/health" className="underline">
-          État technique du service (JSON)
-        </a>
+        <span>© WebProbe</span>
+        <details>
+          <summary className="cursor-pointer">À propos de WebProbe</summary>
+          <div className="mt-3 flex flex-wrap gap-4">
+            <a href="/api/health" className="underline">
+              État du service
+            </a>
+            <a
+              href="https://github.com/insociable/Webprobe/tree/codex/webprobe-audit-offres"
+              className="underline"
+            >
+              Licence et code source
+            </a>
+          </div>
+        </details>
         <div className="md:hidden">
           <ThemeToggle compact />
         </div>

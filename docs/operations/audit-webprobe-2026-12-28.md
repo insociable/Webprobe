@@ -41,7 +41,7 @@ Les limites suivantes s’appliquent **par organisation**, uniquement lorsque le
 
 | Fonction                                    | Gratuit                         | Pro                                        |
 | ------------------------------------------- | ------------------------------- | ------------------------------------------ |
-| Tarif mensuel                               | 0 €                             | 19 € HT                                    |
+| Tarif mensuel                               | 0 €                             | 30 € TTC                                   |
 | Sites, y compris en attente de vérification | 1                               | 10                                         |
 | Audits approfondis par mois civil UTC       | 1                               | 10                                         |
 | Suivi hebdomadaire sur domaine vérifié      | Inclus                          | Inclus                                     |
@@ -123,10 +123,10 @@ FROM par_organisation;
 
 ## 6. Conditions avant vente
 
-- Configurer une instance d’essai séparée sur une origine locale et une base distincte. Utiliser uniquement des clés de test et un prix mensuel récurrent de 1 900 centimes en euros, quantité un, taxes en supplément. Préparer Stripe Tax et le portail client. Le retour est dérivé de `BETTER_AUTH_URL`.
+- Configurer une instance d’essai séparée sur une origine locale et une base distincte. Utiliser uniquement des clés de test et un prix mensuel récurrent de 3 000 centimes en euros, quantité un, taxes incluses (`tax_behavior=inclusive`). Préparer Stripe Tax et le portail client. Le retour est dérivé de `BETTER_AUTH_URL`.
 - Stocker `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET` et `STRIPE_PRO_PRICE_ID` uniquement côté serveur Web. Raccorder `POST /api/stripe/webhook` aux événements de cycle de vie `customer.subscription.*`, à `checkout.session.completed`, `invoice.paid`, `invoice.payment_failed` et `invoice.voided`. Vérifier la [signature](https://docs.stripe.com/webhooks/signature), les [événements d’abonnement](https://docs.stripe.com/billing/subscriptions/webhooks) et la [configuration fiscale de Checkout](https://docs.stripe.com/tax/checkout).
 - Réaliser un achat de test complet, son renouvellement, un impayé, une annulation, une reprise et la répétition de notifications. Tester le portail et la délivrance d’une facture. L’accès Pro requiert un abonnement actif, le prix attendu, une facture payée et une échéance future.
-- Valider les mentions de l’éditeur, les conditions commerciales, la résiliation, les règles de confidentialité, le prix HT et les taxes au regard de la structure qui facturera. Cette étape commerciale et juridique reste ouverte.
+- Valider les mentions de l’éditeur, les conditions commerciales, la résiliation, les règles de confidentialité, le prix TTC et les taxes au regard de la structure qui facturera. Cette étape commerciale et juridique reste ouverte.
 - En production, les nouvelles ventes demandent une origine HTTPS, des clés réelles, un accord explicite via `WEBPROBE_STRIPE_LIVE=1`, le mode hébergé et la configuration active du moteur sur les deux services. Le Web et le worker doivent partager les réglages `WEBPROBE_RUNTIME_ENV` et `WEBPROBE_INTERNAL_DEEP_WORKER`. La configuration du Web ne prouve pas que le worker est opérationnel. Le pilote initial doit rester sans encaissement.
 
 ## 7. Travaux suivants par ordre de priorité

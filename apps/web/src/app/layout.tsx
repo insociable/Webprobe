@@ -5,7 +5,7 @@ import "./globals.css";
 const siteTitle =
   "WebProbe — audit, monitoring et analyse technique de sites web";
 const siteDescription =
-  "Analysez la sécurité, les performances, le SEO et la configuration technique de vos sites web avec des rapports clairs et des recommandations actionnables.";
+  "Repérez les liens cassés, suivez les performances et vérifiez vos corrections. Premier audit gratuit pour votre site ou ceux de vos clients.";
 
 export const metadata: Metadata = {
   metadataBase: new URL("https://webprobe.fr"),
@@ -21,7 +21,7 @@ export const metadata: Metadata = {
     locale: "fr_FR",
     images: [
       {
-        url: "/og/webprobe-share.png",
+        url: "/og/webprobe-share.png?v=2",
         width: 1200,
         height: 630,
         alt: "WebProbe — audit, monitoring, sécurité, performances et SEO",
@@ -33,7 +33,7 @@ export const metadata: Metadata = {
     card: "summary_large_image",
     title: siteTitle,
     description: siteDescription,
-    images: ["/og/webprobe-share.png"],
+    images: ["/og/webprobe-share.png?v=2"],
   },
   icons: {
     icon: [{ url: "/icon.svg", type: "image/svg+xml" }],

@@ -132,7 +132,7 @@ export function createSocialCard(): ImageResponse {
               fontSize: 23,
             }}
           >
-            Sécurité · Performance · SEO · CVE
+            Liens cassés · Performance · SEO · Sécurité
           </div>
         </div>
 
@@ -148,7 +148,7 @@ export function createSocialCard(): ImageResponse {
           }}
         >
           <span>webprobe.fr</span>
-          <span>Open source</span>
+          <span>Premier audit gratuit</span>
         </div>
       </div>
     ),

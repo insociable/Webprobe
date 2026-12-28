@@ -167,9 +167,11 @@ export default async function Subscription({
                     </p>
                   )}
                   <p className="text-sm leading-6 text-[var(--muted-strong)]">
-                    Pro coûte {proPriceCents / 100} € HT par mois, avec
-                    renouvellement automatique. Vous pouvez gérer l’abonnement
-                    depuis le portail Stripe.
+                    Pro coûte {proPriceCents / 100} € TTC par mois et par
+                    organisation pour un maximum de {hostedPlans.pro.sites}{" "}
+                    sites.
+                    {(canSubscribe || row.billing?.subscription) &&
+                      " L’abonnement se renouvelle automatiquement et se gère depuis le portail Stripe."}
                   </p>
                   {role !== "owner" ? (
                     <p>

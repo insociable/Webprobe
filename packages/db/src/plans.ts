@@ -7,7 +7,7 @@ export const hostedPlans = {
   pro: { label: "Pro", sites: 10, deep: 10 },
 } as const;
 export type Plan = keyof typeof hostedPlans | "community";
-export const proPriceCents = 1900;
+export const proPriceCents = 3000;
 
 export function plansEnabled() {
   return process.env.WEBPROBE_HOSTED_PLANS === "1";

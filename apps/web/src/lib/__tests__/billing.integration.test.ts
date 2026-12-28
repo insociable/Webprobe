@@ -85,8 +85,8 @@ suite("Hosted billing", () => {
       active: true,
       livemode: false,
       currency: "eur",
-      unit_amount: 1900,
-      tax_behavior: "exclusive",
+      unit_amount: 3000,
+      tax_behavior: "inclusive",
       recurring: {
         interval: "month",
         interval_count: 1,
@@ -151,10 +151,14 @@ suite("Hosted billing", () => {
         .update(memberships)
         .set({ role: "owner" })
         .where(eq(memberships.organizationId, org));
-      price.unit_amount = 99;
+      price.unit_amount = 1900;
       await expect(open()).rejects.toThrow("configuration mismatch");
       expect(provider.checkout.sessions.create).not.toHaveBeenCalled();
-      price.unit_amount = 1900;
+      price.unit_amount = 3000;
+      price.tax_behavior = "exclusive";
+      await expect(open()).rejects.toThrow("configuration mismatch");
+      expect(provider.checkout.sessions.create).not.toHaveBeenCalled();
+      price.tax_behavior = "inclusive";
       expect(await Promise.all([open(), open()])).toEqual([
         checkout.url,
         checkout.url,
