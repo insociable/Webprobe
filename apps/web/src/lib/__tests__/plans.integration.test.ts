@@ -55,13 +55,11 @@ suite("Hosted plan enforcement", () => {
       });
       const read = () => monthlyReport(owner, org, site.id, undefined, now);
       expect(await read()).toBeNull();
-      await db
-        .insert(organizationBilling)
-        .values({
-          organizationId: org,
-          customerId: randomUUID(),
-          proUntil: new Date("2027-01-01"),
-        });
+      await db.insert(organizationBilling).values({
+        organizationId: org,
+        customerId: randomUUID(),
+        proUntil: new Date("2027-01-01"),
+      });
       expect(availableMonths(new Date("2027-01-31"))[1]?.key).toBe("2026-12");
       expect(
         await monthlyReport(randomUUID(), org, site.id, undefined, now),
@@ -95,19 +93,17 @@ suite("Hosted plan enforcement", () => {
           { ...base, queuedAt: now, status: "failed" },
         ])
         .returning();
-      await db
-        .insert(findings)
-        .values(
-          rows.map((row) => ({
-            organizationId: org,
-            scanId: row.id,
-            title: "Test",
-            category: "test",
-            severity: "high" as const,
-            code: "test",
-            fingerprint: randomUUID(),
-          })),
-        );
+      await db.insert(findings).values(
+        rows.map((row) => ({
+          organizationId: org,
+          scanId: row.id,
+          title: "Test",
+          category: "test",
+          severity: "high" as const,
+          code: "test",
+          fingerprint: randomUUID(),
+        })),
+      );
       const report = await read();
       expect(report?.completed).toBe(3);
       expect(report?.failed).toBe(1);

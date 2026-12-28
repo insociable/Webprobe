@@ -6,6 +6,16 @@ WebProbe analyse des sites web publics afin de faire ressortir des constats tech
 
 L'instance officielle actuellement déployée est : `https://webprobe.fr`.
 
+## Pilote et service hébergé
+
+Par défaut, le pilote et les installations autonomes conservent le fonctionnement communautaire, sans quotas commerciaux ni facturation. La [revue du 28 décembre 2026](docs/operations/audit-webprobe-2026-12-28.md) présente la migration, les vérifications et la procédure de retour arrière.
+
+Pour une instance hébergée, appliquer les migrations puis synchroniser `WEBPROBE_HOSTED_PLANS=1` sur le Web et le worker. La formule gratuite comprend un site et un audit approfondi par mois. Pro, proposé à 19 € HT par mois et par organisation, porte ces limites à dix et inclut les seuils par site et les bilans mensuels personnalisés. Les paiements demandent une configuration Stripe séparée. Les rapports publics restent soumis à leur propre politique de conservation.
+
+- `/exemple` présente un bilan fictif accessible sans compte.
+- `/abonnement` indique l’utilisation de chaque organisation et les moyens de gérer son offre.
+- La fiche d’un site donne accès au bilan mensuel pour Pro et l’édition communautaire.
+
 ## Fonctionnalités principales
 
 ### Scan standard
@@ -95,10 +105,15 @@ Prérequis :
 
 ```bash
 cp .env.example .env
-pnpm install
+# Définir les secrets locaux et aligner les mots de passe dans DATABASE_URL et REDIS_URL.
+# Renseigner les variables du Web dans apps/web/.env.local, sans les committer.
+pnpm install --frozen-lockfile
 pnpm infra:up
+# Attendre que PostgreSQL et Valkey soient prêts.
+pnpm --filter @agency-saas/db db:migrate
 pnpm typecheck
 pnpm test
+# Installer aussi le navigateur du worker, voir ci-dessous.
 pnpm dev
 ```
 
@@ -128,7 +143,7 @@ Les tests d'intégration PostgreSQL et Valkey nécessitent leur environnement d�
 
 ## Production
 
-L'instance actuelle est déployée sous `/srv/agency-saas` et exposée sur `https://webprobe.fr`.
+Pour l’instance officielle `https://webprobe.fr`, le guide d’exploitation distingue les versions servies sous `/srv/webprobe/releases` de la configuration et du stockage sous `/srv/agency-saas`. Vérifier le répertoire actif de chaque service sur la machine avant toute intervention.
 
 Les services principaux sont :
 
