@@ -1,5 +1,6 @@
 import { billingConfig, acceptsSubscriptions } from "@/lib/billing-config";
 import type { Metadata } from "next";
+import { headers } from "next/headers";
 import Link from "next/link";
 import { hostedPlans, plansEnabled, proPriceCents } from "@agency-saas/db";
 import { ProductMark } from "@/components/product-mark";
@@ -26,12 +27,14 @@ const features = [
     "Sur un domaine vérifié, examinez les cookies, les ressources et les performances. Comparez les technologies détectées aux vulnérabilités connues.",
   ],
 ];
-export default function Home() {
+export default async function Home() {
+  const nonce = (await headers()).get("x-nonce") ?? undefined;
   const hosted = plansEnabled();
   const available = acceptsSubscriptions(billingConfig());
   return (
     <>
       <script
+        nonce={nonce}
         type="application/ld+json"
         dangerouslySetInnerHTML={{
           __html: JSON.stringify({
