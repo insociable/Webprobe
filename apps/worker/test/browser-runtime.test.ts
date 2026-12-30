@@ -61,6 +61,13 @@ describe("isolated browser runtime", () => {
     );
     expect(isAllowedBrowserRequest("http://10.0.0.1/", "GET")).toBe(false);
     expect(isAllowedBrowserRequest("http://[::1]/", "GET")).toBe(false);
+    expect(isAllowedBrowserRequest("http://2130706433/", "GET")).toBe(false);
+    expect(isAllowedBrowserRequest("http://0x7f000001/", "GET")).toBe(false);
+    expect(isAllowedBrowserRequest("http://0177.0.0.1/", "GET")).toBe(false);
+    expect(isAllowedBrowserRequest("http://[::ffff:127.0.0.1]/", "GET")).toBe(
+      false,
+    );
+    expect(isAllowedBrowserRequest("http://[::127.0.0.1]/", "GET")).toBe(false);
     expect(isAllowedBrowserRequest("data:text/plain,ok", "GET")).toBe(true);
     expect(isAllowedBrowserRequest("blob:https://example.com/id", "GET")).toBe(
       true,

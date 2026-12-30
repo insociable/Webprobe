@@ -167,7 +167,7 @@ describe("probeHttpTarget", () => {
         statusCode: 302,
         durationMs: 5,
         tls: null,
-        headers: { location: "http://127.0.0.1/private" },
+        headers: { location: "http://2130706433/private" },
       };
     };
 
