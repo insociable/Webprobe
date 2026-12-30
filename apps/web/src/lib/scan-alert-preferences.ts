@@ -29,7 +29,7 @@ export async function setScanAlertPreferences(
   const data = ScanAlertPreferenceInputSchema.parse(input);
   return db.transaction(async (tx) => {
     const plan = await planFor(tx, organizationId);
-    if (plan === "pro") {
+    if (plan === "pro" || plan === "owner") {
       if (!siteId) throw new OrganizationAccessError();
       const [site] = await tx
         .select({ id: sites.id })

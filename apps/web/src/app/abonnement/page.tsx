@@ -40,6 +40,7 @@ export default async function Subscription({
       const org = membership.organizationId;
       const plan = await planFor(db, org, now);
       if (plan === "community") return { membership, plan } as const;
+      if (plan === "owner") return { membership, plan } as const;
       const [usage, [billing]] = await Promise.all([
         usageFor(db, org, now),
         db
@@ -88,16 +89,23 @@ export default async function Subscription({
         )}
         {workspaces.map((row) => {
           const { organizationName, organizationId, role } = row.membership;
-          const plan = row.plan === "community" ? null : hostedPlans[row.plan];
+          const plan =
+            row.plan === "community" || row.plan === "owner"
+              ? null
+              : hostedPlans[row.plan];
           return (
             <section
               key={organizationId}
               className="am-panel space-y-5 p-5 sm:p-8"
             >
               <h2 className="text-xl font-semibold">
-                {organizationName} · {plan?.label ?? "Édition communautaire"}
+                {organizationName} ·{" "}
+                {plan?.label ??
+                  (row.plan === "owner"
+                    ? "Propriétaire"
+                    : "Édition communautaire")}
               </h2>
-              {row.plan === "community" || !plan ? (
+              {row.plan === "community" || row.plan === "owner" || !plan ? (
                 <p>
                   Le service fonctionne sans quotas commerciaux ni facturation.
                   Vous pouvez déjà essayer le bilan mensuel depuis la fiche d’un

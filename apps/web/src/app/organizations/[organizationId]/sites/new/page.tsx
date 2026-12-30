@@ -41,6 +41,7 @@ export default async function NewSitePage({ params }: NewSitePageProps) {
   const plan = await planFor(db, organizationId);
   const full =
     plan !== "community" &&
+    plan !== "owner" &&
     (await usageFor(db, organizationId)).sites >= hostedPlans[plan].sites;
   return (
     <WorkspaceShell trail={[{ label: "Nouveau site" }]}>

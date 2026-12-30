@@ -33,18 +33,20 @@ export async function getSiteScanHistory(
   const since = historyStart(plan);
   const [included, usage] = await Promise.all([
     siteIncluded(db, organizationId, siteId, plan),
-    plan === "community" ? null : usageFor(db, organizationId),
+    plan === "community" || plan === "owner"
+      ? null
+      : usageFor(db, organizationId),
   ]);
   const deepMessage =
     plan === "community"
       ? null
       : !deepWorkerConfigured()
         ? "L’audit approfondi est indisponible sur cette instance."
-        : usage && usage.deep >= hostedPlans[plan].deep
+        : plan !== "owner" && usage && usage.deep >= hostedPlans[plan].deep
           ? "Quota mensuel d’audits approfondis atteint."
           : null;
   const [threshold] =
-    plan === "pro"
+    plan === "pro" || plan === "owner"
       ? await db
           .select({ level: siteAlertThresholds.minimumSeverity })
           .from(siteAlertThresholds)
@@ -55,7 +57,7 @@ export async function getSiteScanHistory(
             ),
           )
       : [];
-  const recentScans = await db
+  const historyQuery = db
     .select({
       id: scans.id,
       status: scans.status,
@@ -77,8 +79,12 @@ export async function getSiteScanHistory(
         since ? gte(scans.queuedAt, since) : undefined,
       ),
     )
-    .orderBy(desc(scans.queuedAt), desc(scans.id))
-    .limit(plan === "community" ? 20 : plan === "pro" ? 200 : 100);
+    .orderBy(desc(scans.queuedAt), desc(scans.id));
+  const recentScans = await (plan === "owner"
+    ? historyQuery
+    : historyQuery.limit(
+        plan === "community" ? 20 : plan === "pro" ? 200 : 100,
+      ));
 
   return {
     access,

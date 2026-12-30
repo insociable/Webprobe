@@ -1,12 +1,18 @@
 import { and, asc, eq, sql } from "drizzle-orm";
 import type { DatabaseConnection } from "./index.js";
-import { deepUsage, organizationBilling, sites } from "./schema.js";
+import {
+  deepUsage,
+  organizationBilling,
+  sites,
+  memberships,
+  users,
+} from "./schema.js";
 
 export const hostedPlans = {
   free: { label: "Gratuit", sites: 1, deep: 1 },
   pro: { label: "Pro", sites: 10, deep: 10 },
 } as const;
-export type Plan = keyof typeof hostedPlans | "community";
+export type Plan = keyof typeof hostedPlans | "community" | "owner";
 export const proPriceCents = 3000;
 
 export function plansEnabled() {
@@ -31,6 +37,30 @@ export async function planFor(
   now = new Date(),
 ): Promise<Plan> {
   if (!plansEnabled()) return "community";
+  // Server-only grant; fail closed unless this workspace is still the verified
+  // account's private organization. Never derive owner entitlement from a request.
+  if (
+    organizationId === process.env.WEBPROBE_OWNER_ORGANIZATION_ID &&
+    process.env.WEBPROBE_OWNER_USER_ID
+  ) {
+    const members = await db
+      .select({
+        userId: memberships.userId,
+        role: memberships.role,
+        verified: users.emailVerified,
+      })
+      .from(memberships)
+      .innerJoin(users, eq(users.id, memberships.userId))
+      .where(eq(memberships.organizationId, organizationId))
+      .limit(2);
+    if (
+      members.length === 1 &&
+      members[0]?.userId === process.env.WEBPROBE_OWNER_USER_ID &&
+      members[0]?.role === "owner" &&
+      members[0]?.verified
+    )
+      return "owner";
+  }
   const [record] = await db
     .select({ until: organizationBilling.proUntil })
     .from(organizationBilling)
@@ -47,7 +77,7 @@ export class PlanLimitError extends Error {
 }
 
 export function historyStart(plan: Plan, now = new Date()) {
-  if (plan === "community") return null;
+  if (plan === "community" || plan === "owner") return null;
   if (plan === "free") return new Date(now.getTime() - 30 * 86400000);
   const start = new Date(now);
   start.setUTCDate(1);
@@ -66,7 +96,7 @@ export async function siteIncluded(
   siteId: string,
   plan: Plan,
 ) {
-  if (plan === "community") return true;
+  if (plan === "community" || plan === "owner") return true;
   const rows = await db
     .select({ id: sites.id })
     .from(sites)
@@ -95,7 +125,7 @@ export async function reserveSites(tx: Tx, org: string, added: number) {
   // Same lock for CSV import and single-site creation, acquired before counting.
   await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${org})::bigint)`);
   const plan = await planFor(tx, org);
-  if (plan === "community") return;
+  if (plan === "community" || plan === "owner") return;
   const [row] = await tx
     .select({ count: sql<number>`count(*)::int` })
     .from(sites)
@@ -117,7 +147,7 @@ export function monthKey(now: Date) {
 }
 
 export async function reserveDeep(tx: Tx, org: string, plan: Plan, now: Date) {
-  if (plan === "community") return;
+  if (plan === "community" || plan === "owner") return;
   const [row] = await tx
     .insert(deepUsage)
     .values({ organizationId: org, month: monthKey(now), used: 1 })
