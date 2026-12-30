@@ -9,6 +9,7 @@ import { ReportRecommendationCounts } from "@/components/report-recommendation-c
 import { ReportSecurityHttp } from "@/components/report-security-http";
 import { ReportTechnicalDetails } from "@/components/report-technical-details";
 import { StandardPerformanceReport } from "@/components/standard-performance-report";
+import { ReportPlainSummary } from "@/components/report-plain-summary";
 import { ReportScorecard } from "@/components/report-scorecard";
 import { getFindingRemediation } from "@/lib/finding-remediation";
 import { groupFindingsForDisplay } from "@/lib/finding-display";
@@ -140,6 +141,16 @@ export default async function PublicReportPage({
             </div>
           </section>
         ) : null}
+
+        <ReportPlainSummary
+          highOrCritical={
+            findings.filter(
+              (finding) =>
+                finding.severity === "high" || finding.severity === "critical",
+            ).length
+          }
+          total={findings.length}
+        />
 
         <ReportScorecard
           scorecard={scorecard}

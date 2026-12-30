@@ -26,7 +26,7 @@ export default async function DashboardPage() {
             Bonjour {displayName}
           </h1>
           <p className="mt-4 max-w-2xl leading-7 text-[#8793a8]">
-            Votre activité de monitoring et les points à suivre, en un regard.
+            L’état de vos sites et les points à corriger, en un regard.
           </p>
         </div>
         {createSiteHref ? (
@@ -53,7 +53,7 @@ export default async function DashboardPage() {
             <p className="am-metric-value">{scansInProgress}</p>
           </div>
           <div className="am-metric-cell">
-            <p className="am-metric-label">Élevés ou critiques</p>
+            <p className="am-metric-label">À corriger en priorité</p>
             <p className="am-metric-value">{majorFindings}</p>
           </div>
         </div>
@@ -65,12 +65,12 @@ export default async function DashboardPage() {
       >
         <div className="flex flex-col gap-2 sm:flex-row sm:items-end sm:justify-between">
           <div>
-            <p className="am-kicker">Technologies &amp; CVE</p>
+            <p className="am-kicker">Logiciels du site</p>
             <h2
               id="vulnerability-summary-title"
               className="mt-2 text-2xl font-semibold tracking-[-0.03em]"
             >
-              Vulnérabilités connues
+              Failles déjà publiées
             </h2>
           </div>
           <Link href="/sites" className="text-sm font-semibold text-[#8793ff]">
@@ -135,10 +135,9 @@ export default async function DashboardPage() {
             Comprendre votre site. Suivre son évolution.
           </h2>
           <p className="mt-4 max-w-2xl leading-7 text-[#8793a8]">
-            Lancez un audit ponctuel d’un site public pour repérer les problèmes
-            de sécurité Web et HTTP, de performance, de SEO, d’accessibilité et
-            de réseau. Le rapport rassemble les constats et un plan de
-            remédiation concret.
+            Lancez un audit d’un site public pour repérer les pages cassées, les
+            lenteurs et les informations manquantes. Le rapport dit quoi
+            corriger, en commençant par ce qui gêne un client.
           </p>
           <p className="mt-4 max-w-2xl leading-7 text-[#8793a8]">
             Après vérification du domaine par DNS, activez le monitoring
@@ -164,7 +163,7 @@ export default async function DashboardPage() {
                 Audit approfondi
               </p>
               <p className="mt-2 text-sm font-semibold text-[#e5e9f2]">
-                Analyse Deep d’un domaine vérifié
+                Analyse plus complète d’un domaine vérifié
               </p>
               <p className="mt-1 text-xs leading-5 text-[#7f8a9f]">
                 Navigation bornée et contrôles techniques plus poussés.
