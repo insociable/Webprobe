@@ -46,7 +46,6 @@ jobs:
 
   dependencies:
     name: OSV dependency scan
-    if: ${{ github.event_name != 'pull_request' }}
     permissions:
       actions: read
       contents: read
