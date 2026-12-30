@@ -71,14 +71,17 @@ export default async function Home() {
       <main id="contenu-principal" tabIndex={-1}>
         <section className="wp-wrap grid gap-12 py-14 lg:grid-cols-[1.05fr_1fr] lg:items-center lg:py-24">
           <div className="min-w-0">
-            <p className="am-kicker">Audit web et suivi hebdomadaire</p>
+            <p className="am-kicker">
+              Pour les commerces locaux et les agences
+            </p>
             <h1 className="wp-title mt-5">
               Voyez ce qui change. <span>Corrigez ce qui compte.</span>
             </h1>
             <p className="mt-6 max-w-xl text-lg leading-8 text-[var(--muted-strong)]">
               Une photo de produit qui disparaît, un lien de devis cassé, un
-              titre manquant… WebProbe repère les erreurs sur votre site ou ceux
-              de vos clients et vous aide à vérifier les corrections.
+              titre manquant… WebProbe repère ces problèmes sur le site d’un
+              artisan, d’une boutique, d’un hôtel ou d’un restaurant, et aide
+              aussi une agence à suivre les sites de ses clients.
             </p>
             <div className="mt-8 flex flex-wrap gap-3">
               <Link href="/sign-in" className="am-button-primary">
@@ -94,6 +97,31 @@ export default async function Home() {
             </p>
           </div>
           <ReportPreview />
+        </section>
+        <section className="wp-wrap border-y border-[var(--line)] py-14">
+          <h2 className="text-3xl font-semibold tracking-tight">
+            À qui s’adresse WebProbe
+          </h2>
+          <div className="mt-8 grid gap-6 md:grid-cols-2">
+            <article className="am-panel p-6">
+              <h3 className="text-xl font-semibold">
+                Commerce ou activité locale
+              </h3>
+              <p className="mt-3 leading-7 text-[var(--muted-strong)]">
+                Vous voulez savoir si un client peut encore vous appeler, lire
+                vos horaires ou envoyer une demande. Le rapport dit ce qui est
+                cassé, en langage courant, sans jargon de sécurité.
+              </p>
+            </article>
+            <article className="am-panel p-6">
+              <h3 className="text-xl font-semibold">Agence web</h3>
+              <p className="mt-3 leading-7 text-[var(--muted-strong)]">
+                Vous suivez plusieurs sites. WebProbe compare les audits,
+                signale une dégradation et produit un rapport partageable. Le
+                suivi régulier demande une preuve que vous maîtrisez le domaine.
+              </p>
+            </article>
+          </div>
         </section>
         <section
           id="fonctionnement"
@@ -119,10 +147,10 @@ export default async function Home() {
             </summary>
             <p className="mt-4 max-w-3xl leading-7 text-[var(--muted-strong)]">
               Les constats portent sur les pages et ressources observées.
-              WebProbe ne soumet pas de formulaire et ne certifie ni la sécurité
-              ni la conformité du site. Pour les services tiers, confirmez les
-              indices techniques avant de consulter les informations
-              réglementaires de{" "}
+              WebProbe ne soumet pas de formulaire, ne réalise pas de test
+              d’intrusion et ne certifie ni la sécurité ni la conformité du
+              site. Pour les services tiers, confirmez les indices techniques
+              avant de consulter les informations réglementaires de{" "}
               <a
                 href="https://stacklegal.eu"
                 className="underline"
