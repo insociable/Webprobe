@@ -208,7 +208,10 @@ export async function getOrganizationOverview(
   return {
     access,
     sites: organizationSites.map((site, index) => {
-      const included = plan === "community" || index < hostedPlans[plan].sites;
+      const included =
+        plan === "community" ||
+        plan === "owner" ||
+        index < hostedPlans[plan].sites;
       const schedule = included ? scheduleBySite.get(site.id) : undefined;
       const latestScan = latestBySite.get(site.id);
       if (!latestScan) {

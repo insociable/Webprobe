@@ -4,6 +4,7 @@ import {
   memberships,
   organizationBilling,
   proPriceCents,
+  planFor,
 } from "@agency-saas/db";
 import { acceptsSubscriptions, type BillingConfig } from "./billing-config";
 import { db } from "./database";
@@ -133,6 +134,10 @@ export async function openBilling(
       )
       .for("share");
     if (!access) throw new OrganizationAccessError();
+    if ((await planFor(tx, org)) === "owner")
+      throw new OrganizationAccessError(
+        "Owner workspace does not require billing",
+      );
     await tx.execute(
       sql`select pg_advisory_xact_lock(hashtextextended(${"billing:" + org},0))`,
     );

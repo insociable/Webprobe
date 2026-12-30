@@ -67,7 +67,9 @@ export function AlertPreferencePanel({
         </label>
 
         <label className="text-sm text-white/55">
-          {plan === "pro" ? "Seuil pour ce site" : "Seuil de l’organisation"}
+          {plan === "pro" || plan === "owner"
+            ? "Seuil pour ce site"
+            : "Seuil de l’organisation"}
           <select
             name="minimumSeverity"
             disabled={plan === "free"}
