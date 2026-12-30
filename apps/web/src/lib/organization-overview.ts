@@ -1,4 +1,7 @@
 import {
+  hostedPlans,
+  historyStart,
+  planFor,
   findingRemediations,
   findings,
   scans,
@@ -6,7 +9,7 @@ import {
   sites,
 } from "@agency-saas/db";
 import { canCompareNewFinding } from "@agency-saas/contracts";
-import { and, asc, desc, eq, inArray, notInArray, sql } from "drizzle-orm";
+import { and, asc, desc, eq, gte, inArray, notInArray, sql } from "drizzle-orm";
 import { db } from "./database";
 import { requireOrganizationAccess } from "./organization-site-service";
 
@@ -25,11 +28,13 @@ export async function getOrganizationOverview(
     .select()
     .from(sites)
     .where(eq(sites.organizationId, organizationId))
-    .orderBy(asc(sites.createdAt));
+    .orderBy(asc(sites.createdAt), asc(sites.id));
 
   if (organizationSites.length === 0) {
     return { access, sites: [] };
   }
+  const plan = await planFor(db, organizationId);
+  const since = historyStart(plan);
   const scheduleRows = await db
     .select({
       siteId: scanSchedules.siteId,
@@ -79,6 +84,7 @@ export async function getOrganizationOverview(
               eq(scans.organizationId, organizationId),
               eq(scans.status, "completed"),
               notInArray(scans.id, latestScanIds),
+              since ? gte(scans.queuedAt, since) : undefined,
             ),
           )
           .orderBy(
@@ -201,14 +207,16 @@ export async function getOrganizationOverview(
 
   return {
     access,
-    sites: organizationSites.map((site) => {
+    sites: organizationSites.map((site, index) => {
+      const included = plan === "community" || index < hostedPlans[plan].sites;
+      const schedule = included ? scheduleBySite.get(site.id) : undefined;
       const latestScan = latestBySite.get(site.id);
       if (!latestScan) {
         return {
           ...site,
-          monitoringScheduleEnabled:
-            scheduleBySite.get(site.id)?.enabled ?? false,
-          monitoringNextRunAt: scheduleBySite.get(site.id)?.nextRunAt ?? null,
+          included,
+          monitoringScheduleEnabled: schedule?.enabled ?? false,
+          monitoringNextRunAt: schedule?.nextRunAt ?? null,
           openFollowupCount: openFollowupsBySite.get(site.id) ?? 0,
           latestScan: null,
         };
@@ -221,9 +229,9 @@ export async function getOrganizationOverview(
 
       return {
         ...site,
-        monitoringScheduleEnabled:
-          scheduleBySite.get(site.id)?.enabled ?? false,
-        monitoringNextRunAt: scheduleBySite.get(site.id)?.nextRunAt ?? null,
+        included,
+        monitoringScheduleEnabled: schedule?.enabled ?? false,
+        monitoringNextRunAt: schedule?.nextRunAt ?? null,
         openFollowupCount: openFollowupsBySite.get(site.id) ?? 0,
         latestScan: {
           ...latestScan,

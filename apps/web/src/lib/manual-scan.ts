@@ -1,3 +1,10 @@
+import {
+  requireSiteSeat,
+  reserveDeep,
+  plansEnabled,
+  deepWorkerConfigured,
+  PlanLimitError,
+} from "@agency-saas/db";
 import { scanDispatches, scans } from "@agency-saas/db";
 import { hasCurrentSiteOwnershipProof } from "@agency-saas/security";
 import { and, eq, gte, sql } from "drizzle-orm";
@@ -82,6 +89,14 @@ async function createManualScanForSiteMode(
       "site-not-active",
     );
   }
+  if (
+    plansEnabled() &&
+    mode === "verified_deep_audit" &&
+    !deepWorkerConfigured()
+  )
+    throw new PlanLimitError(
+      "L’audit approfondi est indisponible sur cette instance. Aucun crédit décompté.",
+    );
   const ownership = await revalidateSiteOwnershipProof({
     organizationId,
     siteId,
@@ -141,6 +156,9 @@ async function createManualScanForSiteMode(
         );
       }
 
+      const plan = await requireSiteSeat(tx, organizationId, siteId, now);
+      if (mode === "verified_deep_audit")
+        await reserveDeep(tx, organizationId, plan, now);
       const [created] = await tx
         .insert(scans)
         .values({

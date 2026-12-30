@@ -1,6 +1,11 @@
 import pino from "pino";
 import { ScanJobSchema, type ScanJob } from "@agency-saas/contracts";
-import { scanAttempts, scans, sites } from "@agency-saas/db";
+import {
+  deepWorkerConfigured as internalDeepWorkerEnabled,
+  scanAttempts,
+  scans,
+  sites,
+} from "@agency-saas/db";
 import { and, desc, eq, sql } from "drizzle-orm";
 import { UnrecoverableError } from "bullmq";
 import { getDatabase } from "./database.js";
@@ -17,14 +22,7 @@ import { reconcileScanVulnerabilities } from "./vulnerability-correlation.js";
 
 const vulnerabilityLogger = pino({ name: "deep-vulnerability-enrichment" });
 
-/** Two server process settings are required; job data cannot enable Deep. */
-export function internalDeepWorkerEnabled(env: NodeJS.ProcessEnv): boolean {
-  return (
-    (env.WEBPROBE_RUNTIME_ENV === "preproduction" ||
-      env.WEBPROBE_RUNTIME_ENV === "production") &&
-    env.WEBPROBE_INTERNAL_DEEP_WORKER === "enabled"
-  );
-}
+export { internalDeepWorkerEnabled };
 
 function unrecoverableDeepError(code: string) {
   return Object.assign(new UnrecoverableError(code), { code });

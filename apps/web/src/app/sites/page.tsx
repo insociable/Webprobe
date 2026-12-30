@@ -34,13 +34,11 @@ export default async function SitesPage({
     page?: string;
   }>;
 }) {
-  const { sites, createSiteHref } = await getWorkspaceOverview();
   const filters = await searchParams;
-  const organizations = [
-    ...new Map(
-      sites.map((site) => [site.organizationId, site.organizationName]),
-    ).entries(),
-  ];
+  const { sites, createSiteHref, organizations } = await getWorkspaceOverview({
+    organization: filters.organization,
+    includeVulnerabilities: false,
+  });
   const rows = sites
     .map((site) => ({ site, attention: fleetAttention(site) }))
     .filter(
@@ -74,15 +72,13 @@ export default async function SitesPage({
     );
   });
   const requestedPage = Number(filters.page ?? 1);
-  const page =
+  const requested =
     Number.isSafeInteger(requestedPage) && requestedPage > 0
       ? requestedPage
       : 1;
   const pages = Math.max(1, Math.ceil(rows.length / 50));
-  const shownSites = rows.slice(
-    (Math.min(page, pages) - 1) * 50,
-    Math.min(page, pages) * 50,
-  );
+  const page = Math.min(requested, pages);
+  const shownSites = rows.slice((page - 1) * 50, page * 50);
   const pageHref = (target: number) => {
     const query = new URLSearchParams();
     for (const key of [
@@ -242,14 +238,17 @@ export default async function SitesPage({
                           {site.name}
                         </h3>
                         <span className="rounded-md border border-[#303a50] px-2 py-1 font-mono text-[10px] uppercase tracking-[0.08em] text-[#9aa6ba]">
-                          {monitoringState.label}
+                          {site.included ? monitoringState.label : "Hors quota"}
                         </span>
                       </div>
                       <p className="mt-2 break-all text-sm text-[#6f7b91]">
                         {site.canonicalUrl}
                       </p>
                       <p className="mt-2 text-xs text-[#657188]">
-                        {site.organizationName} · {monitoringState.detail}
+                        {site.organizationName} ·{" "}
+                        {site.included
+                          ? monitoringState.detail
+                          : "Suivi suspendu."}
                       </p>
                       {attention.notes.length > 0 ? (
                         <ul className="mt-2 space-y-1 text-xs text-amber-100/80">
@@ -264,10 +263,15 @@ export default async function SitesPage({
                       )}
                     </Link>
                     <Link
-                      href={attention.action.href}
+                      href={
+                        site.included ? attention.action.href : "/abonnement"
+                      }
                       className="mt-3 inline-block text-sm font-semibold text-[#8793ff]"
                     >
-                      {attention.action.label} →
+                      {site.included
+                        ? attention.action.label
+                        : "Consulter mon offre"}{" "}
+                      →
                     </Link>
                   </div>
 

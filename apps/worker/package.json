@@ -11,7 +11,7 @@
     "smoke:report": "tsx scripts/report-smoke.ts",
     "smoke:browser": "tsx scripts/browser-smoke.ts",
     "typecheck": "tsc -p tsconfig.json --noEmit && tsc -p tsconfig.scripts.json --noEmit",
-    "test": "tsx scripts/test-gate.ts worker",
+    "test": "node --import tsx scripts/test-gate.ts worker",
     "diagnostics": "tsx scripts/diagnostics.ts",
     "sync:vulnerabilities": "tsx scripts/vulnerability-sync.ts"
   },
@@ -24,17 +24,17 @@
     "dotenv": "18.0.1",
     "drizzle-orm": "0.45.3",
     "ioredis": "6.0.0",
-    "nodemailer": "10.0.10",
+    "nodemailer": "10.6.11",
     "pino": "10.3.1",
     "playwright": "1.63.0",
     "postgres": "3.4.9",
-    "zod": "4.6.5"
+    "zod": "4.6.7"
   },
   "devDependencies": {
     "@types/node": "24.10.1",
     "@types/nodemailer": "8.0.2",
     "tsx": "4.23.15",
     "typescript": "5.9.3",
-    "vitest": "5.0.1"
+    "vitest": "5.1.2"
   }
 }

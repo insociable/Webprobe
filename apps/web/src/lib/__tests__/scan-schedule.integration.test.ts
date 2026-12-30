@@ -75,7 +75,7 @@ describeDatabase("weekly scan schedule tenant and permission rules", () => {
           ownershipGeneration: randomUUID(),
           ownershipVerifiedAt: new Date("2026-01-01T00:00:00.000Z"),
           ownershipRevalidatedAt: new Date("2026-01-01T00:00:00.000Z"),
-          ownershipExpiresAt: new Date("2027-01-01T00:00:00.000Z"),
+          ownershipExpiresAt: new Date(Date.now() + 365 * 86400000),
         },
         {
           id: siteIds[1],
@@ -97,7 +97,7 @@ describeDatabase("weekly scan schedule tenant and permission rules", () => {
           ownershipGeneration: randomUUID(),
           ownershipVerifiedAt: new Date("2026-01-01T00:00:00.000Z"),
           ownershipRevalidatedAt: new Date("2026-01-01T00:00:00.000Z"),
-          ownershipExpiresAt: new Date("2027-01-01T00:00:00.000Z"),
+          ownershipExpiresAt: new Date(Date.now() + 365 * 86400000),
         },
       ]);
 

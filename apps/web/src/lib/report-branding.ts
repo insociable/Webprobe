@@ -1,3 +1,4 @@
+import { planFor, PlanLimitError } from "@agency-saas/db";
 import {
   ReportBrandingInputSchema,
   type ReportBrandingInput,
@@ -23,6 +24,10 @@ export async function updateReportBranding(
     );
   }
 
+  if ((await planFor(db, organizationId)) === "free")
+    throw new PlanLimitError(
+      "La personnalisation des rapports est incluse dans l’offre Pro.",
+    );
   const data = ReportBrandingInputSchema.parse(input);
   const [organization] = await db
     .update(organizations)

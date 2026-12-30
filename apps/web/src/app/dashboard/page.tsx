@@ -53,7 +53,7 @@ export default async function DashboardPage() {
             <p className="am-metric-value">{scansInProgress}</p>
           </div>
           <div className="am-metric-cell">
-            <p className="am-metric-label">High / critical</p>
+            <p className="am-metric-label">Élevés ou critiques</p>
             <p className="am-metric-value">{majorFindings}</p>
           </div>
         </div>

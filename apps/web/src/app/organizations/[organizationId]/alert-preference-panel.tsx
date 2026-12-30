@@ -11,22 +11,30 @@ const initialScanAlertPreferenceActionState: ScanAlertPreferenceActionState = {
 
 type AlertPreferencePanelProps = {
   organizationId: string;
+  siteId: string;
+  plan: import("@agency-saas/db").Plan;
   enabled: boolean;
   minimumSeverity: "medium" | "high" | "critical";
 };
 
 const severityLabels = {
-  medium: "Medium et plus",
-  high: "High et critical",
-  critical: "Critical uniquement",
+  medium: "Moyen et plus",
+  high: "Élevé et critique",
+  critical: "Critique uniquement",
 } as const;
 
 export function AlertPreferencePanel({
   organizationId,
+  siteId,
+  plan,
   enabled,
   minimumSeverity,
 }: AlertPreferencePanelProps) {
-  const action = updateScanAlertPreferencesAction.bind(null, organizationId);
+  const action = updateScanAlertPreferencesAction.bind(
+    null,
+    organizationId,
+    siteId,
+  );
   const [state, formAction, pending] = useActionState(
     action,
     initialScanAlertPreferenceActionState,
@@ -39,8 +47,8 @@ export function AlertPreferencePanel({
         Alertes de dégradation
       </h2>
       <p className="mt-3 max-w-3xl text-sm leading-6 text-white/45">
-        Recevez un e-mail uniquement lorsqu’un nouveau finding atteint votre
-        seuil ou lorsqu’un finding existant s’aggrave. Le premier scan sert de
+        Recevez un e-mail uniquement lorsqu’un nouveau constat atteint votre
+        seuil ou lorsqu’un constat existant s’aggrave. Le premier scan sert de
         référence et ne déclenche pas d’alerte.
       </p>
 
@@ -55,14 +63,15 @@ export function AlertPreferencePanel({
             defaultChecked={enabled}
             className="h-4 w-4 accent-[#6d7cff]"
           />
-          Activer mes alertes e-mail
+          Activer mes alertes pour toute cette organisation
         </label>
 
         <label className="text-sm text-white/55">
-          Seuil minimum
+          {plan === "pro" ? "Seuil pour ce site" : "Seuil de l’organisation"}
           <select
             name="minimumSeverity"
-            defaultValue={minimumSeverity}
+            disabled={plan === "free"}
+            defaultValue={plan === "free" ? "medium" : minimumSeverity}
             className="am-field mt-2 min-w-52"
           >
             {Object.entries(severityLabels).map(([value, label]) => (
@@ -73,6 +82,9 @@ export function AlertPreferencePanel({
           </select>
         </label>
 
+        {plan === "free" ? (
+          <input type="hidden" name="minimumSeverity" value="medium" />
+        ) : null}
         <button
           disabled={pending}
           className="am-button-primary disabled:cursor-not-allowed disabled:opacity-50"

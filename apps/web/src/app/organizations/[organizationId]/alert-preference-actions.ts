@@ -2,6 +2,7 @@
 
 import {
   OrganizationReadSchema,
+  SiteReadSchema,
   ScanAlertPreferenceInputSchema,
 } from "@agency-saas/contracts";
 import { revalidatePath } from "next/cache";
@@ -21,12 +22,16 @@ const initialScanAlertPreferenceActionState: ScanAlertPreferenceActionState = {
 
 export async function updateScanAlertPreferencesAction(
   organizationId: string,
+  siteId: string,
   _previousState: ScanAlertPreferenceActionState,
   formData: FormData,
 ): Promise<ScanAlertPreferenceActionState> {
   void _previousState;
 
-  if (!OrganizationReadSchema.shape.id.safeParse(organizationId).success) {
+  if (
+    !SiteReadSchema.shape.id.safeParse(siteId).success ||
+    !OrganizationReadSchema.shape.id.safeParse(organizationId).success
+  ) {
     return {
       ...initialScanAlertPreferenceActionState,
       error: "Organisation invalide.",
@@ -48,7 +53,12 @@ export async function updateScanAlertPreferencesAction(
   const session = await requireCurrentSession();
 
   try {
-    await setScanAlertPreferences(session.user.id, organizationId, parsed.data);
+    await setScanAlertPreferences(
+      session.user.id,
+      organizationId,
+      parsed.data,
+      siteId,
+    );
   } catch (error) {
     if (error instanceof OrganizationAccessError) {
       return {
@@ -63,7 +73,7 @@ export async function updateScanAlertPreferencesAction(
     };
   }
 
-  revalidatePath(`/organizations/${organizationId}`);
+  revalidatePath(`/organizations/${organizationId}/sites/${siteId}`);
 
   return {
     error: null,

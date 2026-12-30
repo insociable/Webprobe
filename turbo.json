@@ -4,7 +4,7 @@
     "build": {
       "dependsOn": ["^build"],
       "outputs": [".next/**", "dist/**"],
-      "env": ["BETTER_AUTH_URL"],
+      "env": ["BETTER_AUTH_URL", "WEBPROBE_HOSTED_PLANS"],
       "passThroughEnv": [
         "DATABASE_URL",
         "BETTER_AUTH_SECRET",
@@ -30,7 +30,12 @@
     },
     "test": {
       "dependsOn": ["^build"],
-      "env": ["RUN_DB_INTEGRATION", "RUN_REDIS_INTEGRATION"],
+      "env": [
+        "RUN_DB_INTEGRATION",
+        "RUN_REDIS_INTEGRATION",
+        "RUN_BROWSER_INTEGRATION"
+      ],
+      "cache": false,
       "passThroughEnv": [
         "DATABASE_URL",
         "REDIS_URL",
@@ -38,7 +43,8 @@
         "REPORT_TOKEN_SECRET",
         "BETTER_AUTH_SECRET",
         "BETTER_AUTH_URL",
-        "AGENCY_TEST_ISOLATED"
+        "AGENCY_TEST_ISOLATED",
+        "PLAYWRIGHT_BROWSERS_PATH"
       ]
     }
   }

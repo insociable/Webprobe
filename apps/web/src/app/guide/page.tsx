@@ -45,6 +45,11 @@ const steps = [
   },
   {
     number: "09",
+    title: "Préparer un bilan mensuel",
+    text: "Dans la fiche du site, choisissez Bilan mensuel, sélectionnez le mois puis ajoutez une note ou un logo avant d’enregistrer le PDF. L’accès dépend de votre formule, visible dans Mon offre.",
+  },
+  {
+    number: "10",
     title: "Supprimer un site",
     text: "Dans Sites / Monitoring, ouvrez « ⋯ » sur la ligne du site puis choisissez « Supprimer le site ». Confirmez en retapant son nom. Cette action supprime définitivement le site, ses scans, rapports, liens publics, réglages, alertes et observations ; attendez la fin d’un scan actif avant de la lancer.",
   },

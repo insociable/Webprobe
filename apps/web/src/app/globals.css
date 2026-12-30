@@ -738,6 +738,8 @@ select {
 
   .am-rail,
   .am-topbar,
+  .am-mobile-nav,
+  .am-workspace-main > nav,
   .no-print {
     display: none !important;
   }
@@ -1159,5 +1161,45 @@ select {
   .am-rail nav a[aria-current] {
     border-color: var(--accent-strong);
     background: var(--surface-3);
+  }
+}
+
+.wp-wrap {
+  width: min(1200px, calc(100% - 2rem));
+  margin-inline: auto;
+}
+.wp-title {
+  max-width: 13ch;
+  font-size: clamp(2.4rem, 5.2vw, 4.65rem);
+  line-height: 1.02;
+  font-weight: 650;
+  letter-spacing: -0.055em;
+}
+.wp-title span {
+  display: block;
+  color: var(--accent-strong);
+}
+.wp-good {
+  color: #63dbba;
+}
+.wp-error {
+  color: #ff879b;
+}
+html[data-theme="light"] .wp-good {
+  color: #006853;
+}
+html[data-theme="light"] .wp-error {
+  color: #b12746;
+}
+html[data-theme="light"] .wp-title span {
+  color: #364aaa;
+}
+@media print {
+  .no-print {
+    display: none !important;
+  }
+  .wp-good,
+  .wp-error {
+    color: #172033 !important;
   }
 }

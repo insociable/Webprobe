@@ -34,12 +34,12 @@ export async function createInitialOrganizationAction(
     );
   } catch (error) {
     if (error instanceof AlreadyOnboardedError) {
-      redirect("/dashboard");
+      redirect(formData.get("offre") === "pro" ? "/abonnement" : "/dashboard");
     }
 
     console.error("Initial portal creation failed");
     return { error: "Impossible de finaliser le compte pour le moment." };
   }
 
-  redirect("/dashboard");
+  redirect(formData.get("offre") === "pro" ? "/abonnement" : "/dashboard");
 }

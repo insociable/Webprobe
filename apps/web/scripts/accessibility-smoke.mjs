@@ -7,7 +7,10 @@ assert.ok(
   ["127.0.0.1", "localhost", "[::1]"].includes(base.hostname),
   "Instance locale requise",
 );
-const browser = await chromium.launch({ headless: true });
+const browser = await chromium.launch({
+  headless: true,
+  executablePath: process.env.A11Y_CHROMIUM_PATH,
+});
 
 try {
   for (const theme of ["dark", "light"]) {
@@ -22,7 +25,7 @@ try {
         ? route.continue()
         : route.abort(),
     );
-    for (const path of ["/", "/sign-in"]) {
+    for (const path of ["/", "/sign-in", "/exemple"]) {
       for (const width of [320, 375, 768, 1280]) {
         await page.setViewportSize({ width, height: 900 });
         await page.goto(new URL(path, base).toString(), {

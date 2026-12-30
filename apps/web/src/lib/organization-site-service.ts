@@ -1,3 +1,4 @@
+import { reserveSites } from "@agency-saas/db";
 import {
   OrganizationCreateSchema,
   SiteCreateSchema,
@@ -162,21 +163,24 @@ export async function createSiteForOrganization(
   }
 
   const data = SiteCreateSchema.parse(input);
-  const [site] = await db
-    .insert(sites)
-    .values({
-      organizationId,
-      name: data.name,
-      canonicalUrl: data.canonicalUrl,
-      status: "pending_verification",
-    })
-    .returning();
+  return db.transaction(async (tx) => {
+    await reserveSites(tx, organizationId, 1);
+    const [site] = await tx
+      .insert(sites)
+      .values({
+        organizationId,
+        name: data.name,
+        canonicalUrl: data.canonicalUrl,
+        status: "pending_verification",
+      })
+      .returning();
 
-  if (!site) {
-    throw new Error("Site creation failed");
-  }
+    if (!site) {
+      throw new Error("Site creation failed");
+    }
 
-  return site;
+    return site;
+  });
 }
 
 export async function getSiteForOrganization(

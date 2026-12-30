@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { afterAll, describe, expect, it } from "vitest";
+import { afterAll, describe, expect, it, vi } from "vitest";
 import {
   organizations,
   scanAttempts,
@@ -50,7 +50,7 @@ async function createFixture(options?: {
     ownershipGeneration: randomUUID(),
     ownershipVerifiedAt: new Date("2026-01-01T00:00:00.000Z"),
     ownershipRevalidatedAt: new Date("2026-01-01T00:00:00.000Z"),
-    ownershipExpiresAt: new Date("2027-01-01T00:00:00.000Z"),
+    ownershipExpiresAt: new Date(Date.now() + 365 * 86400000),
   });
   await db.insert(scanSchedules).values({
     id: scheduleId,
@@ -71,6 +71,33 @@ async function deleteFixture(organizationId: string) {
   await db.delete(organizations).where(eq(organizations.id, organizationId));
 }
 describeDatabase("scheduled scan coordinator persistence", () => {
+  it("suspends excess seats on downgrade and advances the cursor without deleting schedules", async () => {
+    const { db } = getDatabase();
+    const now = new Date("2026-09-22T08:00:00Z");
+    const fixture = await createFixture({
+      nextRunAt: new Date(now.getTime() - 1000),
+    });
+    vi.stubEnv("WEBPROBE_HOSTED_PLANS", "1");
+    try {
+      await db.insert(sites).values({
+        organizationId: fixture.organizationId,
+        name: "First",
+        canonicalUrl: "https://first.example/",
+        createdAt: new Date("2020-01-01"),
+      });
+      const result = await claimDueScheduledScans(now);
+      expect(result.created).toHaveLength(0);
+      const [row] = await db
+        .select()
+        .from(scanSchedules)
+        .where(eq(scanSchedules.id, fixture.scheduleId));
+      expect(row?.enabled).toBe(true);
+      expect(row?.nextRunAt?.getTime()).toBeGreaterThan(now.getTime());
+    } finally {
+      vi.unstubAllEnvs();
+      await deleteFixture(fixture.organizationId);
+    }
+  });
   it("claims one due occurrence once across concurrent schedulers", async () => {
     const { db } = getDatabase();
     const now = new Date("2026-09-22T08:00:00.000Z");

@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { afterAll, describe, expect, it } from "vitest";
 import { Queue } from "bullmq";
-import { SCAN_QUEUE_NAME, type ScanJob } from "@agency-saas/contracts";
+import type { ScanJob } from "@agency-saas/contracts";
 import {
   organizations,
   scanAttempts,
@@ -55,7 +55,7 @@ async function createFixture() {
     ownershipGeneration: randomUUID(),
     ownershipVerifiedAt: new Date("2026-01-01T00:00:00.000Z"),
     ownershipRevalidatedAt: new Date("2026-01-01T00:00:00.000Z"),
-    ownershipExpiresAt: new Date("2027-01-01T00:00:00.000Z"),
+    ownershipExpiresAt: new Date(Date.now() + 365 * 86400000),
   });
   const [scan] = await db
     .insert(scans)
@@ -87,7 +87,7 @@ afterAll(async () => {
 describeIntegration("scan dispatch transactional outbox", () => {
   it("dispatches a pending DB intent when no queue job exists", async () => {
     const fixture = await createFixture();
-    const queue = new Queue<ScanJob>(SCAN_QUEUE_NAME, {
+    const queue = new Queue<ScanJob>("test-dispatch-" + randomUUID(), {
       connection: redisConnection(),
     });
 
@@ -114,8 +114,7 @@ describeIntegration("scan dispatch transactional outbox", () => {
         .where(eq(scanDispatches.scanId, fixture.scanId));
       expect(dispatch).toEqual({ status: "dispatched", attemptCount: 1 });
     } finally {
-      await (await queue.getJob(fixture.scanId))?.remove();
-      await queue.resume();
+      await queue.obliterate({ force: true });
       await queue.close();
       await deleteFixture(fixture.organizationId);
     }
@@ -200,7 +199,7 @@ describeIntegration("scan dispatch transactional outbox", () => {
       ownershipGeneration: randomUUID(),
       ownershipVerifiedAt: new Date("2026-01-01T00:00:00.000Z"),
       ownershipRevalidatedAt: new Date("2026-01-01T00:00:00.000Z"),
-      ownershipExpiresAt: new Date("2027-01-01T00:00:00.000Z"),
+      ownershipExpiresAt: new Date(Date.now() + 365 * 86400000),
     });
     const [scan] = await db
       .insert(scans)
@@ -246,7 +245,7 @@ describeIntegration("scan dispatch transactional outbox", () => {
 
   it("survives BullMQ acceptance followed by a lost response without duplicate work", async () => {
     const fixture = await createFixture();
-    const queue = new Queue<ScanJob>(SCAN_QUEUE_NAME, {
+    const queue = new Queue<ScanJob>("test-dispatch-" + randomUUID(), {
       connection: redisConnection(),
     });
     let loseResponse = true;
@@ -302,8 +301,7 @@ describeIntegration("scan dispatch transactional outbox", () => {
       ).filter((job) => job.id === fixture.scanId);
       expect(matching).toHaveLength(1);
     } finally {
-      await (await queue.getJob(fixture.scanId))?.remove();
-      await queue.resume();
+      await queue.obliterate({ force: true });
       await queue.close();
       await deleteFixture(fixture.organizationId);
     }
@@ -444,7 +442,7 @@ describeIntegration("scan dispatch transactional outbox", () => {
   it("recovers a stale running scan only after its real BullMQ job disappears", async () => {
     const fixture = await createFixture();
     const { db } = getDatabase();
-    const queue = new Queue<ScanJob>(SCAN_QUEUE_NAME, {
+    const queue = new Queue<ScanJob>("test-dispatch-" + randomUUID(), {
       connection: redisConnection(),
     });
     const staleStartedAt = new Date("2026-09-22T06:00:00.000Z");
@@ -522,8 +520,7 @@ describeIntegration("scan dispatch transactional outbox", () => {
         dispatchError: "stale-worker-job",
       });
     } finally {
-      await (await queue.getJob(fixture.scanId))?.remove();
-      await queue.resume();
+      await queue.obliterate({ force: true });
       await queue.close();
       await deleteFixture(fixture.organizationId);
     }

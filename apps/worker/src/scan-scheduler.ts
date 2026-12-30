@@ -1,3 +1,4 @@
+import { planFor, siteIncluded } from "@agency-saas/db";
 import { ScanJobSchema, type ScanJob } from "@agency-saas/contracts";
 import {
   scanAttempts,
@@ -220,6 +221,17 @@ export async function claimDueScheduledScans(
         continue;
       }
 
+      if (
+        !(await siteIncluded(
+          tx,
+          schedule.organizationId,
+          schedule.siteId,
+          await planFor(tx, schedule.organizationId, now),
+        ))
+      ) {
+        skipped += 1;
+        continue;
+      }
       const [scan] = await tx
         .insert(scans)
         .values({

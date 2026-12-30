@@ -1,3 +1,4 @@
+import { reserveSites } from "@agency-saas/db";
 import { SiteCreateSchema, type SiteCreate } from "@agency-saas/contracts";
 import { siteImportEvents, sites } from "@agency-saas/db";
 import { and, eq, inArray, sql } from "drizzle-orm";
@@ -208,6 +209,7 @@ export async function confirmSiteImport(
       .filter((row) => !existingUrls.has(row.url))
       .map((row) => ({ canonicalUrl: row.url, name: row.name }));
     if (toCreate.length > 0) {
+      await reserveSites(tx, organizationId, toCreate.length);
       await tx.insert(sites).values(
         toCreate.map((site) => ({
           organizationId,

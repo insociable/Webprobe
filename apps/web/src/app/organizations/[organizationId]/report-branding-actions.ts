@@ -1,4 +1,5 @@
 "use server";
+import { PlanLimitError } from "@agency-saas/db";
 
 import {
   OrganizationReadSchema,
@@ -40,6 +41,8 @@ export async function updateReportBrandingAction(
   try {
     await updateReportBranding(session.user.id, organizationId, parsed.data);
   } catch (error) {
+    if (error instanceof PlanLimitError)
+      return { error: error.message, message: null };
     if (error instanceof OrganizationAccessError) {
       return {
         error: "Vous n’êtes pas autorisé à modifier le branding.",

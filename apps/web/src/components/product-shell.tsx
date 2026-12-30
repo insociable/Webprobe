@@ -22,6 +22,7 @@ const navigation = [
     label: "Sites / Monitoring",
     tone: "bg-[#51d3a5]",
   },
+  { href: "/abonnement", label: "Mon offre", tone: "bg-[#c6a7ff]" },
   { href: "/guide", label: "Guide", tone: "bg-[#39c7ff]" },
   { href: "/help", label: "FAQ / Aide", tone: "bg-[#ffb45f]" },
 ] as const;
@@ -58,8 +59,12 @@ export function WorkspaceShell({ children, trail = [] }: WorkspaceShellProps) {
         <div className="mt-auto space-y-4 border-t border-[#20283a] pt-5">
           <ThemeToggle />
           <div className="flex items-center gap-2 px-2 text-[11px] text-[#6f7b91]">
-            <span className="am-status-dot" />
-            Service disponible
+            <a
+              className="underline underline-offset-4"
+              href="/api/health/ready"
+            >
+              État du service
+            </a>
           </div>
           <WorkspaceAccountMenu />
         </div>
@@ -113,8 +118,12 @@ export function WorkspaceShell({ children, trail = [] }: WorkspaceShellProps) {
               <ThemeToggle compact />
             </div>
             <div className="hidden items-center gap-2 text-xs text-[#7f8a9f] sm:flex">
-              <span className="am-status-dot" />
-              Service disponible
+              <a
+                className="underline underline-offset-4"
+                href="/api/health/ready"
+              >
+                État du service
+              </a>
             </div>
             <div className="lg:hidden">
               <SignOutButton compact />

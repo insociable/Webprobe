@@ -10,8 +10,10 @@ const initialState: OnboardingActionState = { error: null };
 
 export function OrganizationForm({
   initialDisplayName = "",
+  showPlans = false,
 }: {
   initialDisplayName?: string;
+  showPlans?: boolean;
 }) {
   const [state, formAction, pending] = useActionState(
     createInitialOrganizationAction,
@@ -21,6 +23,7 @@ export function OrganizationForm({
 
   return (
     <form action={formAction} className="mt-8 space-y-5">
+      {showPlans && <input type="hidden" name="offre" value="pro" />}
       <label className="block">
         <span className="mb-2 block text-sm font-medium text-white/70">
           Nom affiché

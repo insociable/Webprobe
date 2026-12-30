@@ -1,4 +1,5 @@
 "use server";
+import { PlanLimitError } from "@agency-saas/db";
 
 import { OrganizationReadSchema, SiteReadSchema } from "@agency-saas/contracts";
 import { revalidatePath } from "next/cache";
@@ -23,6 +24,7 @@ const initialManualScanActionState: ManualScanActionState = {
 };
 
 function humanScanError(error: unknown): string {
+  if (error instanceof PlanLimitError) return error.message;
   if (error instanceof SiteVerificationError) {
     switch (error.code) {
       case "dns-unavailable":
