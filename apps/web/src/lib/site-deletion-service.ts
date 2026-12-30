@@ -46,6 +46,170 @@ export type SiteDeletionResult = {
   artifactCleanupPending: number;
 };
 
+type SiteDeletionTx = Parameters<Parameters<typeof db.transaction>[0]>[0];
+
+export async function deleteSiteRows(
+  tx: SiteDeletionTx,
+  organizationId: string,
+  siteId: string,
+): Promise<number> {
+  // Keep the same lock namespace as manual scans. Scheduled scans are
+  // fenced by locking the site row before this transaction checks activity.
+  await tx.execute(
+    sql`select pg_advisory_xact_lock(hashtextextended(${`manual-scan:site:${siteId}`}, 0))`,
+  );
+
+  // The scheduler locks schedule rows before inserting a scan. Taking the
+  // same lock order prevents a delete/schedule race from deadlocking while
+  // PostgreSQL cascades the site deletion.
+  await tx
+    .select({ id: scanSchedules.id })
+    .from(scanSchedules)
+    .where(eq(scanSchedules.siteId, siteId))
+    .for("update");
+
+  const [site] = await tx
+    .select({ id: sites.id })
+    .from(sites)
+    .where(and(eq(sites.id, siteId), eq(sites.organizationId, organizationId)))
+    .for("update")
+    .limit(1);
+
+  if (!site) {
+    throw new SiteDeletionError("Site not found", "site-not-found");
+  }
+
+  const [activeScan] = await tx
+    .select({ id: scans.id })
+    .from(scans)
+    .where(
+      and(
+        eq(scans.siteId, siteId),
+        inArray(scans.status, ["queued", "running"]),
+      ),
+    )
+    .limit(1);
+
+  if (activeScan) {
+    throw new SiteDeletionError(
+      "A scan is still running for this site",
+      "scan-active",
+    );
+  }
+
+  const artifacts = await tx
+    .select({
+      storageKey: scanArtifacts.storageKey,
+      scanId: scanArtifacts.scanId,
+    })
+    .from(scanArtifacts)
+    .where(eq(scanArtifacts.siteId, siteId));
+
+  for (const artifact of artifacts) {
+    if (!validSiteArtifactKey(artifact.storageKey, organizationId, siteId)) {
+      throw new SiteDeletionError(
+        "Site artifact storage key is invalid",
+        "artifact-invalid",
+      );
+    }
+  }
+
+  const pendingWrites = await tx
+    .select({
+      storageKey: artifactCleanupTasks.storageKey,
+      scanId: artifactCleanupTasks.scanId,
+    })
+    .from(artifactCleanupTasks)
+    .where(
+      and(
+        eq(artifactCleanupTasks.organizationId, organizationId),
+        eq(artifactCleanupTasks.siteId, siteId),
+        eq(artifactCleanupTasks.action, "write_intent"),
+      ),
+    )
+    .for("update");
+
+  for (const intent of pendingWrites) {
+    if (
+      !intent.scanId ||
+      !validSiteArtifactKey(intent.storageKey, organizationId, siteId)
+    ) {
+      throw new SiteDeletionError(
+        "Pending site artifact storage key is invalid",
+        "artifact-invalid",
+      );
+    }
+  }
+
+  const cleanupKeys = new Set([
+    ...artifacts.map((artifact) => artifact.storageKey),
+    ...pendingWrites.map((intent) => intent.storageKey),
+  ]);
+  const now = new Date();
+
+  // Convert in-flight reservations before the site cascades away. The
+  // capture writer holds this site's row lock while it writes and registers
+  // metadata, so deletion either waits for it or fences it before any write.
+  if (pendingWrites.length > 0) {
+    await tx
+      .update(artifactCleanupTasks)
+      .set({
+        action: "delete",
+        attempts: 0,
+        lastErrorCode: null,
+        nextAttemptAt: now,
+        createdAt: now,
+      })
+      .where(
+        and(
+          eq(artifactCleanupTasks.organizationId, organizationId),
+          eq(artifactCleanupTasks.siteId, siteId),
+          eq(artifactCleanupTasks.action, "write_intent"),
+        ),
+      );
+  }
+
+  for (const artifact of artifacts) {
+    await tx
+      .insert(artifactCleanupTasks)
+      .values({
+        storageKey: artifact.storageKey,
+        action: "delete",
+        organizationId,
+        siteId,
+        scanId: artifact.scanId,
+        attempts: 0,
+        lastErrorCode: null,
+        nextAttemptAt: now,
+        createdAt: now,
+      })
+      .onConflictDoUpdate({
+        target: artifactCleanupTasks.storageKey,
+        set: {
+          action: "delete",
+          organizationId,
+          siteId,
+          scanId: artifact.scanId,
+          attempts: 0,
+          lastErrorCode: null,
+          nextAttemptAt: now,
+          createdAt: now,
+        },
+      });
+  }
+
+  const deleted = await tx
+    .delete(sites)
+    .where(and(eq(sites.id, siteId), eq(sites.organizationId, organizationId)))
+    .returning({ id: sites.id });
+
+  if (deleted.length !== 1) {
+    throw new SiteDeletionError("Site not found", "site-not-found");
+  }
+
+  return cleanupKeys.size;
+}
+
 export async function deleteSiteForOrganization(
   userId: string,
   organizationId: string,
@@ -62,165 +226,7 @@ export async function deleteSiteForOrganization(
   }
 
   const artifactCount = await db.transaction(async (tx) => {
-    // Keep the same lock namespace as manual scans. Scheduled scans are
-    // fenced by locking the site row before this transaction checks activity.
-    await tx.execute(
-      sql`select pg_advisory_xact_lock(hashtextextended(${`manual-scan:site:${siteId}`}, 0))`,
-    );
-
-    // The scheduler locks schedule rows before inserting a scan. Taking the
-    // same lock order prevents a delete/schedule race from deadlocking while
-    // PostgreSQL cascades the site deletion.
-    await tx
-      .select({ id: scanSchedules.id })
-      .from(scanSchedules)
-      .where(eq(scanSchedules.siteId, siteId))
-      .for("update");
-
-    const [site] = await tx
-      .select({ id: sites.id })
-      .from(sites)
-      .where(
-        and(eq(sites.id, siteId), eq(sites.organizationId, organizationId)),
-      )
-      .for("update")
-      .limit(1);
-
-    if (!site) {
-      throw new SiteDeletionError("Site not found", "site-not-found");
-    }
-
-    const [activeScan] = await tx
-      .select({ id: scans.id })
-      .from(scans)
-      .where(
-        and(
-          eq(scans.siteId, siteId),
-          inArray(scans.status, ["queued", "running"]),
-        ),
-      )
-      .limit(1);
-
-    if (activeScan) {
-      throw new SiteDeletionError(
-        "A scan is still running for this site",
-        "scan-active",
-      );
-    }
-
-    const artifacts = await tx
-      .select({
-        storageKey: scanArtifacts.storageKey,
-        scanId: scanArtifacts.scanId,
-      })
-      .from(scanArtifacts)
-      .where(eq(scanArtifacts.siteId, siteId));
-
-    for (const artifact of artifacts) {
-      if (!validSiteArtifactKey(artifact.storageKey, organizationId, siteId)) {
-        throw new SiteDeletionError(
-          "Site artifact storage key is invalid",
-          "artifact-invalid",
-        );
-      }
-    }
-
-    const pendingWrites = await tx
-      .select({
-        storageKey: artifactCleanupTasks.storageKey,
-        scanId: artifactCleanupTasks.scanId,
-      })
-      .from(artifactCleanupTasks)
-      .where(
-        and(
-          eq(artifactCleanupTasks.organizationId, organizationId),
-          eq(artifactCleanupTasks.siteId, siteId),
-          eq(artifactCleanupTasks.action, "write_intent"),
-        ),
-      )
-      .for("update");
-
-    for (const intent of pendingWrites) {
-      if (
-        !intent.scanId ||
-        !validSiteArtifactKey(intent.storageKey, organizationId, siteId)
-      ) {
-        throw new SiteDeletionError(
-          "Pending site artifact storage key is invalid",
-          "artifact-invalid",
-        );
-      }
-    }
-
-    const cleanupKeys = new Set([
-      ...artifacts.map((artifact) => artifact.storageKey),
-      ...pendingWrites.map((intent) => intent.storageKey),
-    ]);
-    const now = new Date();
-
-    // Convert in-flight reservations before the site cascades away. The
-    // capture writer holds this site's row lock while it writes and registers
-    // metadata, so deletion either waits for it or fences it before any write.
-    if (pendingWrites.length > 0) {
-      await tx
-        .update(artifactCleanupTasks)
-        .set({
-          action: "delete",
-          attempts: 0,
-          lastErrorCode: null,
-          nextAttemptAt: now,
-          createdAt: now,
-        })
-        .where(
-          and(
-            eq(artifactCleanupTasks.organizationId, organizationId),
-            eq(artifactCleanupTasks.siteId, siteId),
-            eq(artifactCleanupTasks.action, "write_intent"),
-          ),
-        );
-    }
-
-    for (const artifact of artifacts) {
-      await tx
-        .insert(artifactCleanupTasks)
-        .values({
-          storageKey: artifact.storageKey,
-          action: "delete",
-          organizationId,
-          siteId,
-          scanId: artifact.scanId,
-          attempts: 0,
-          lastErrorCode: null,
-          nextAttemptAt: now,
-          createdAt: now,
-        })
-        .onConflictDoUpdate({
-          target: artifactCleanupTasks.storageKey,
-          set: {
-            action: "delete",
-            organizationId,
-            siteId,
-            scanId: artifact.scanId,
-            attempts: 0,
-            lastErrorCode: null,
-            nextAttemptAt: now,
-            createdAt: now,
-          },
-        });
-    }
-
-    const deleted = await tx
-      .delete(sites)
-      .where(
-        and(eq(sites.id, siteId), eq(sites.organizationId, organizationId)),
-      )
-      .returning({ id: sites.id });
-
-    if (deleted.length !== 1) {
-      throw new SiteDeletionError("Site not found", "site-not-found");
-    }
-
-    return cleanupKeys.size;
+    return deleteSiteRows(tx, organizationId, siteId);
   });
 
   return { deleted: true, artifactCleanupPending: artifactCount };
