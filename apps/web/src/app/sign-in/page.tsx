@@ -90,17 +90,17 @@ export default function SignInPage() {
         <div className="my-auto max-w-xl py-16">
           <p className="am-kicker">Accès sécurisé</p>
           <p className="mt-5 text-5xl font-semibold leading-[1.02] tracking-[-0.05em]">
-            Reprenez le contrôle de votre parc web.
+            Retrouvez l’état de votre site.
           </p>
           <p className="mt-6 text-lg leading-8 text-[#8995aa]">
-            Une session suffit pour retrouver vos sites, les scans en cours, les
-            régressions et les rapports à partager.
+            Un code reçu par e-mail suffit. Vous retrouvez ensuite vos sites,
+            les problèmes en cours et les rapports à partager.
           </p>
           <div className="mt-10 divide-y divide-[#242d40] border-y border-[#242d40]">
             {[
-              ["01", "Sites", "Vue multi-client et statut immédiat"],
-              ["02", "Scans", "Suivi live jusqu’au rapport"],
-              ["03", "Remédiation", "Chaque constat mène à une action"],
+              ["01", "Sites", "Vos sites et leur dernier état"],
+              ["02", "Contrôles", "Le suivi jusqu’au rapport"],
+              ["03", "Actions", "Chaque problème mène à une correction"],
             ].map(([index, title, detail]) => (
               <div
                 key={title}
@@ -114,7 +114,7 @@ export default function SignInPage() {
           </div>
         </div>
         <p className="font-mono text-[10px] uppercase tracking-[0.12em] text-[#58647a]">
-          OTP · aucune authentification par mot de passe
+          Connexion par code e-mail, sans mot de passe
         </p>
       </section>
 
@@ -138,8 +138,8 @@ export default function SignInPage() {
             className="mt-3 leading-7 text-[#8793a8]"
           >
             {step === "email"
-              ? "Saisissez votre adresse e-mail. WebProbe utilise une connexion sans mot de passe : un code temporaire à usage unique vous est envoyé à chaque connexion."
-              : "Entrez le code à 6 chiffres reçu par e-mail."}
+              ? "Saisissez votre adresse e-mail. WebProbe vous envoie un code à 6 chiffres. Il n’y a pas de mot de passe à créer."
+              : "Entrez le code à 6 chiffres reçu par e-mail. S’il n’arrive pas, vérifiez les courriers indésirables."}
           </p>
 
           {step === "email" ? (
@@ -147,10 +147,10 @@ export default function SignInPage() {
               <strong className="font-semibold text-white">
                 Aucun mot de passe à créer ou à mémoriser.
               </strong>{" "}
-              L’accès au compte dépend de votre boîte e-mail et du code OTP
-              reçu. Pour renforcer cet accès, activez la MFA sur la messagerie
-              utilisée. Lors d’une première connexion, vous choisirez ensuite
-              votre nom affiché.
+              L’accès au compte dépend de votre boîte e-mail et du code reçu.
+              Protégez cette messagerie, par exemple avec une double
+              authentification. Lors d’une première connexion, vous choisirez
+              ensuite le nom affiché.
             </div>
           ) : null}
 
