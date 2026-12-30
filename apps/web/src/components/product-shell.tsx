@@ -19,7 +19,7 @@ const navigation = [
   { href: "/dashboard", label: "Tableau de bord", tone: "bg-[#6d7cff]" },
   {
     href: "/sites",
-    label: "Sites / Monitoring",
+    label: "Mes sites",
     tone: "bg-[#51d3a5]",
   },
   { href: "/abonnement", label: "Mon offre", tone: "bg-[#c6a7ff]" },

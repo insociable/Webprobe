@@ -15,7 +15,7 @@ export function SiteForm({ organizationId }: { organizationId: string }) {
     <form action={formAction} className="mt-7 space-y-5">
       <label className="block">
         <span className="mb-2 block text-sm font-medium text-white/70">
-          URL du site
+          Adresse du site
         </span>
         <input
           autoFocus
@@ -35,7 +35,8 @@ export function SiteForm({ organizationId }: { organizationId: string }) {
           id="site-url-help"
           className="mt-2 block text-xs leading-5 text-white/35"
         >
-          Analyse non intrusive des éléments publiquement accessibles.
+          Exemple : https://www.votre-commerce.fr — seules les pages publiques
+          sont observées.
         </span>
       </label>
 
