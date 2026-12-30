@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   assertPublicHttpUrl,
+  isIpLiteral,
   isPublicIp,
   type DnsResolver,
 } from "../src/index.js";
@@ -8,6 +9,14 @@ import {
 const publicResolver: DnsResolver = async () => [
   { address: "93.184.216.34", family: 4 },
 ];
+
+describe("isIpLiteral", () => {
+  it("detects IP literals without treating hostnames as addresses", () => {
+    expect(isIpLiteral("127.0.0.1")).toBe(true);
+    expect(isIpLiteral("::1")).toBe(true);
+    expect(isIpLiteral("example.com")).toBe(false);
+  });
+});
 
 describe("isPublicIp", () => {
   it.each([

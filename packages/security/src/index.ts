@@ -35,6 +35,10 @@ export const defaultDnsResolver: DnsResolver = async (hostname) => {
 
 const blockedHostSuffixes = [".localhost", ".local", ".internal", ".lan"];
 
+export function isIpLiteral(address: string): boolean {
+  return ipaddr.isValid(address);
+}
+
 export function isPublicIp(address: string): boolean {
   try {
     let parsed = ipaddr.parse(address);

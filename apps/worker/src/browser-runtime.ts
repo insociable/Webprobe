@@ -2,6 +2,8 @@ import { performance } from "node:perf_hooks";
 import {
   assertPublicHttpUrl,
   defaultDnsResolver,
+  isIpLiteral,
+  isPublicIp,
   type DnsResolver,
 } from "@agency-saas/security";
 import {
@@ -177,6 +179,28 @@ export function isAllowedBrowserRequest(
 
   if (protocol === "data:" || protocol === "blob:") {
     return true;
+  }
+
+  try {
+    const hostname = new URL(rawUrl).hostname.toLowerCase().replace(/\.$/, "");
+    const literal =
+      hostname.startsWith("[") && hostname.endsWith("]")
+        ? hostname.slice(1, -1)
+        : hostname;
+    if (
+      literal === "localhost" ||
+      literal.endsWith(".localhost") ||
+      literal.endsWith(".local") ||
+      literal.endsWith(".internal") ||
+      literal.endsWith(".lan")
+    ) {
+      return false;
+    }
+    if (isIpLiteral(literal) && !isPublicIp(literal)) {
+      return false;
+    }
+  } catch {
+    return false;
   }
 
   const allowedMethods =
