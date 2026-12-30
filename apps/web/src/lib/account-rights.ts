@@ -9,7 +9,7 @@ import {
   sites,
   users,
 } from "@agency-saas/db";
-import { and, eq, inArray } from "drizzle-orm";
+import { eq, inArray } from "drizzle-orm";
 import { billingConfig } from "./billing-config";
 import { stripeClient } from "./billing";
 import { db } from "./database";
