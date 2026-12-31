@@ -1,7 +1,15 @@
-import { requireSiteSeat } from "@agency-saas/db";
 import {
-  WeeklyScanScheduleInputSchema,
-  type WeeklyScanScheduleInput,
+  allowedScanFrequencies,
+  clampScanFrequency,
+  dailyScanAllowed,
+  planFor,
+  PlanLimitError,
+  requireSiteSeat,
+  type ScanFrequency,
+} from "@agency-saas/db";
+import {
+  ScanScheduleInputSchema,
+  type ScanScheduleInput,
 } from "@agency-saas/contracts";
 import { scanSchedules } from "@agency-saas/db";
 import { hasCurrentSiteOwnershipProof } from "@agency-saas/security";
@@ -25,7 +33,24 @@ export class ScanScheduleError extends Error {
   }
 }
 
-export async function getWeeklyScanScheduleForSite(
+function nextRunSql(data: {
+  frequency: ScanFrequency;
+  dayOfWeek: number;
+  dayOfMonth?: number;
+  minuteOfDay: number;
+  timeZone: string;
+}) {
+  return sql<Date>`public.next_scan_run(
+    ${data.frequency},
+    ${data.dayOfWeek},
+    ${data.dayOfMonth ?? null},
+    ${data.minuteOfDay},
+    ${data.timeZone},
+    now()
+  )`;
+}
+
+export async function getScanScheduleForSite(
   userId: string,
   organizationId: string,
   siteId: string,
@@ -37,6 +62,7 @@ export async function getWeeklyScanScheduleForSite(
     return null;
   }
 
+  const plan = await planFor(db, organizationId);
   const rows = await db
     .select()
     .from(scanSchedules)
@@ -48,18 +74,30 @@ export async function getWeeklyScanScheduleForSite(
     )
     .limit(1);
 
+  const schedule = rows[0] ?? null;
+  if (schedule) {
+    const frequency = clampScanFrequency(schedule.frequency, plan);
+    if (frequency !== schedule.frequency) {
+      schedule.frequency = frequency;
+    }
+  }
+
   return {
     access,
     site,
-    schedule: rows[0] ?? null,
+    plan,
+    allowedFrequencies: allowedScanFrequencies(plan),
+    schedule,
   };
 }
 
-export async function setWeeklyScanScheduleForSite(
+export const getWeeklyScanScheduleForSite = getScanScheduleForSite;
+
+export async function setScanScheduleForSite(
   userId: string,
   organizationId: string,
   siteId: string,
-  input: WeeklyScanScheduleInput,
+  input: ScanScheduleInput,
 ) {
   const access = await requireOrganizationAccess(userId, organizationId);
   if (!canManageOrganization(access.role)) {
@@ -73,7 +111,14 @@ export async function setWeeklyScanScheduleForSite(
     throw new ScanScheduleError("Site not found", "site-not-found");
   }
 
-  const data = WeeklyScanScheduleInputSchema.parse(input);
+  const data = ScanScheduleInputSchema.parse(input);
+  const plan = await planFor(db, organizationId);
+  if (data.frequency === "daily" && !dailyScanAllowed(plan)) {
+    throw new PlanLimitError(
+      "Le scan quotidien est réservé aux offres payantes. L’offre gratuite conserve le rythme hebdomadaire ou mensuel.",
+    );
+  }
+
   if (data.enabled) {
     await requireSiteSeat(db, organizationId, siteId);
     if (site.status !== "active" || !site.verifiedAt) {
@@ -94,13 +139,10 @@ export async function setWeeklyScanScheduleForSite(
     }
   }
 
+  const dayOfMonth =
+    data.frequency === "monthly" ? (data.dayOfMonth ?? 1) : null;
   const nextRunAt = data.enabled
-    ? sql<Date>`public.next_weekly_scan_run(
-        ${data.dayOfWeek},
-        ${data.minuteOfDay},
-        ${data.timeZone},
-        now()
-      )`
+    ? nextRunSql({ ...data, dayOfMonth: dayOfMonth ?? undefined })
     : null;
 
   const [schedule] = await db
@@ -109,7 +151,9 @@ export async function setWeeklyScanScheduleForSite(
       organizationId,
       siteId,
       enabled: data.enabled,
+      frequency: data.frequency,
       dayOfWeek: data.dayOfWeek,
+      dayOfMonth,
       minuteOfDay: data.minuteOfDay,
       timeZone: data.timeZone,
       nextRunAt,
@@ -119,7 +163,9 @@ export async function setWeeklyScanScheduleForSite(
       set: {
         organizationId,
         enabled: data.enabled,
+        frequency: data.frequency,
         dayOfWeek: data.dayOfWeek,
+        dayOfMonth,
         minuteOfDay: data.minuteOfDay,
         timeZone: data.timeZone,
         nextRunAt,
@@ -134,3 +180,5 @@ export async function setWeeklyScanScheduleForSite(
 
   return schedule;
 }
+
+export const setWeeklyScanScheduleForSite = setScanScheduleForSite;

@@ -28,6 +28,34 @@ export function uptimePlanLimits(plan: Plan): {
   return { minIntervalMinutes: 1, maxExtraUrls: 3 };
 }
 
+export const scanFrequencies = ["daily", "weekly", "monthly"] as const;
+export type ScanFrequency = (typeof scanFrequencies)[number];
+
+export function dailyScanAllowed(plan: Plan): boolean {
+  return plan !== "free";
+}
+
+export function allowedScanFrequencies(plan: Plan): ScanFrequency[] {
+  return dailyScanAllowed(plan)
+    ? ["daily", "weekly", "monthly"]
+    : ["weekly", "monthly"];
+}
+
+export function clampScanFrequency(
+  frequency: string,
+  plan: Plan,
+): ScanFrequency {
+  if (
+    frequency === "daily" ||
+    frequency === "weekly" ||
+    frequency === "monthly"
+  ) {
+    if (frequency === "daily" && !dailyScanAllowed(plan)) return "weekly";
+    return frequency;
+  }
+  return "weekly";
+}
+
 export function clampUptimeIntervalMinutes(
   intervalMinutes: number,
   plan: Plan,

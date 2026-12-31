@@ -1,65 +1,56 @@
 # Services systemd WebProbe
 
-Les unités versionnées décrivent les services Web et Worker de l'instance actuelle.
+La production actuelle tourne sous le compte `pilot` avec des unités
+utilisateur. Les fichiers `agency-saas-*.service` de ce dossier décrivent
+l'ancienne machine (`/srv/agency-saas`, utilisateur `vboxuser`) et restent
+legacy.
 
-## Fichiers
+## Unités de production
 
-- `agency-saas-web.service` : application Next.js ;
-- `agency-saas-worker.service` : worker de scans ;
+| Unité             | Rôle                             |
+| ----------------- | -------------------------------- |
+| `webprobe-db`     | PostgreSQL                       |
+| `webprobe-queue`  | Valkey                           |
+| `webprobe-web`    | Next.js sur `127.0.0.1:3100`     |
+| `webprobe-worker` | scans et traitements asynchrones |
+| `webprobe-proxy`  | nginx sur `127.0.0.1:3000`       |
+| `webprobe-tunnel` | `cloudflared` vers Cloudflare    |
+
+```bash
+systemctl --user status webprobe-web webprobe-worker
+systemctl --user restart webprobe-web webprobe-worker
+journalctl --user -u webprobe-web -n 200 --no-pager
+```
+
+Le code servi est `/home/pilot/webprobe/current`. La configuration est
+`/home/pilot/webprobe/config/production.env`. Les déploiements passent par
+`ops/deploy.sh` et `ops/rollback.sh`.
+
+Ne pas redémarrer `webprobe-db`, `webprobe-queue`, `webprobe-proxy` ou
+`webprobe-tunnel` pour un déploiement applicatif ordinaire.
+
+## Unités legacy
+
+- `agency-saas-web.service` / `agency-saas-worker.service` : ancienne
+  installation système sous `/srv/agency-saas` ;
 - `webprobe-backup.service` / `.timer` : sauvegarde chiffrée quotidienne ;
-- `webprobe-backup-restore-check.service` / `.timer` : test de restauration hebdomadaire.
+- `webprobe-backup-restore-check.service` / `.timer` : test de restauration.
 
-Les noms historiques `agency-saas-*` restent utilisés par l'infrastructure afin d'éviter un renommage opérationnel inutile.
-
-## Installation ou mise à jour
-
-Depuis la VM :
-
-```bash
-install -o root -g root -m 0644 /srv/agency-saas/infra/systemd/agency-saas-web.service /etc/systemd/system/agency-saas-web.service
-install -o root -g root -m 0644 /srv/agency-saas/infra/systemd/agency-saas-worker.service /etc/systemd/system/agency-saas-worker.service
-systemctl daemon-reload
-systemctl enable agency-saas-web.service agency-saas-worker.service
-```
-
-Ne pas remplacer une unité de production sans comparer d'abord la version installée et la version du dépôt.
-
-## Construction et redémarrage
-
-Construire le code avant de redémarrer un service :
-
-```bash
-cd /srv/agency-saas
-pnpm build
-systemctl restart agency-saas-web.service
-systemctl restart agency-saas-worker.service
-systemctl is-active agency-saas-web.service
-systemctl is-active agency-saas-worker.service
-```
-
-Redémarrer uniquement les services concernés lorsque cela est possible.
+Ne pas remplacer une unité de production sans comparer d'abord la version
+installée et la version du dépôt.
 
 ## Durcissement réseau du worker
 
-Le worker conserve l'accès à Internet public et aux services nécessaires. Sur
-l'instance de référence, PostgreSQL et Valkey sont publiés sur loopback par Docker ;
-le DNAT Docker les traduit vers le bridge production `172.18.0.0/16`, qui doit donc
-rester explicitement autorisé. Les autres destinations privées, CGNAT, link-local,
-multicast et plages de documentation restent bloquées en défense en profondeur.
-Ces règles complètent les contrôles anti-SSRF applicatifs ; elles ne les remplacent pas.
-
-Avant toute modification de ces règles, vérifier le résolveur DNS, le bridge Docker
-de production et les dépendances réseau de l'hôte afin de ne pas couper un service
-légitime.
+Le worker conserve l'accès à Internet public et aux services nécessaires.
+PostgreSQL et Valkey restent joignables en loopback. Les contrôles anti-SSRF
+applicatifs restent la défense principale.
 
 ## Sauvegardes
 
-La procédure d'installation des timers, la génération de la clé `age` et le test de
-restauration sont décrits dans `docs/operations/backups.md`. La clé privée reste hors
-du dépôt et ne doit jamais être copiée avec les archives.
+La procédure `age` est dans `docs/operations/backups.md`. Le déploiement
+ajoute `var/backups/db-<UTC>` avant migration.
 
 ## Secrets
 
-Les unités ne contiennent aucun secret applicatif.
-
-La configuration sensible reste dans `/srv/agency-saas/.env`, non versionné et avec des permissions restrictives.
+Les unités ne contiennent aucun secret applicatif. Ne jamais afficher
+`production.env`.

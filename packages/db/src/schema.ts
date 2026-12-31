@@ -383,7 +383,9 @@ export const scanSchedules = pgTable(
       .notNull()
       .references(() => sites.id, { onDelete: "cascade" }),
     enabled: boolean("enabled").default(true).notNull(),
+    frequency: text("frequency").default("weekly").notNull(),
     dayOfWeek: integer("day_of_week").notNull(),
+    dayOfMonth: integer("day_of_month"),
     minuteOfDay: integer("minute_of_day").notNull(),
     timeZone: text("time_zone").default("Europe/Paris").notNull(),
     nextRunAt: timestamp("next_run_at", { withTimezone: true }),
@@ -401,8 +403,20 @@ export const scanSchedules = pgTable(
       .on(table.nextRunAt)
       .where(sql`${table.enabled} = true`),
     check(
+      "scan_schedules_frequency_valid",
+      sql`${table.frequency} in ('daily', 'weekly', 'monthly')`,
+    ),
+    check(
       "scan_schedules_day_of_week_range",
       sql`${table.dayOfWeek} between 1 and 7`,
+    ),
+    check(
+      "scan_schedules_day_of_month_range",
+      sql`${table.dayOfMonth} is null or ${table.dayOfMonth} between 1 and 31`,
+    ),
+    check(
+      "scan_schedules_monthly_day_required",
+      sql`${table.frequency} <> 'monthly' or ${table.dayOfMonth} is not null`,
     ),
     check(
       "scan_schedules_minute_of_day_range",

@@ -36,7 +36,7 @@ const steps = [
   {
     number: "07",
     title: "Activer le monitoring",
-    text: "Pour le suivi récurrent, activez le scan automatique et choisissez le jour, l’heure et le fuseau horaire du planning hebdomadaire.",
+    text: "Pour le suivi récurrent, activez le scan automatique et choisissez un rythme quotidien, hebdomadaire ou mensuel, puis l’heure et le fuseau horaire.",
   },
   {
     number: "08",

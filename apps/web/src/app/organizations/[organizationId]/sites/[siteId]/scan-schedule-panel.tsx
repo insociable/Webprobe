@@ -1,6 +1,6 @@
 "use client";
 
-import { useActionState } from "react";
+import { useActionState, useState } from "react";
 import { updateScanScheduleAction } from "./schedule-actions";
 import type { ScanScheduleActionState } from "./schedule-actions";
 
@@ -9,9 +9,13 @@ const initialScanScheduleActionState: ScanScheduleActionState = {
   message: null,
 };
 
+type Frequency = "daily" | "weekly" | "monthly";
+
 type ScheduleView = {
   enabled: boolean;
+  frequency: Frequency;
   dayOfWeek: number;
+  dayOfMonth: number | null;
   minuteOfDay: number;
   timeZone: string;
   nextRunAt: string | null;
@@ -22,6 +26,7 @@ type ScanSchedulePanelProps = {
   siteId: string;
   canManage: boolean;
   siteActive: boolean;
+  allowedFrequencies: Frequency[];
   schedule: ScheduleView | null;
 };
 
@@ -34,6 +39,13 @@ const dayLabels = [
   "Samedi",
   "Dimanche",
 ] as const;
+
+const frequencyLabels: Record<Frequency, string> = {
+  daily: "Quotidien",
+  weekly: "Hebdomadaire",
+  monthly: "Mensuel",
+};
+
 function timeValue(minuteOfDay: number): string {
   const hours = Math.floor(minuteOfDay / 60);
   const minutes = minuteOfDay % 60;
@@ -52,11 +64,21 @@ function formatNextRun(value: string | null, timeZone: string): string {
   }).format(new Date(value));
 }
 
+function describeSchedule(schedule: ScheduleView): string {
+  const time = `${timeValue(schedule.minuteOfDay)} — ${schedule.timeZone}`;
+  if (schedule.frequency === "daily") return `Tous les jours à ${time}`;
+  if (schedule.frequency === "monthly") {
+    return `Le ${schedule.dayOfMonth ?? 1} de chaque mois à ${time}`;
+  }
+  return `${dayLabels[schedule.dayOfWeek - 1]} à ${time}`;
+}
+
 export function ScanSchedulePanel({
   organizationId,
   siteId,
   canManage,
   siteActive,
+  allowedFrequencies,
   schedule,
 }: ScanSchedulePanelProps) {
   const action = updateScanScheduleAction.bind(null, organizationId, siteId);
@@ -66,22 +88,29 @@ export function ScanSchedulePanel({
   );
   const values = schedule ?? {
     enabled: false,
+    frequency: allowedFrequencies.includes("weekly")
+      ? "weekly"
+      : (allowedFrequencies[0] ?? "weekly"),
     dayOfWeek: 1,
+    dayOfMonth: 1,
     minuteOfDay: 9 * 60,
     timeZone: "Europe/Paris",
     nextRunAt: null,
   };
+  const [frequency, setFrequency] = useState<Frequency>(
+    allowedFrequencies.includes(values.frequency) ? values.frequency : "weekly",
+  );
 
   if (!canManage) {
     return (
       <div className="am-panel p-6">
         <p className="text-sm text-white/45">Planification</p>
         <h2 className="mt-2 text-xl font-semibold tracking-tight">
-          Scan hebdomadaire
+          Scan automatique
         </h2>
         <p className="mt-4 text-sm text-white/55">
           {schedule?.enabled
-            ? `${dayLabels[schedule.dayOfWeek - 1]} à ${timeValue(schedule.minuteOfDay)} — ${schedule.timeZone}`
+            ? describeSchedule(schedule)
             : "Aucune planification active."}
         </p>
         {schedule?.enabled ? (
@@ -97,11 +126,12 @@ export function ScanSchedulePanel({
     <div className="am-panel p-6">
       <p className="text-sm text-white/45">Planification</p>
       <h2 className="mt-2 text-xl font-semibold tracking-tight">
-        Scan hebdomadaire
+        Scan automatique
       </h2>
       <p className="mt-3 text-sm leading-6 text-white/45">
-        Choisissez un créneau récurrent. La planification est conservée même si
-        le moteur de scan redémarre temporairement.
+        Choisissez un rythme quotidien, hebdomadaire ou mensuel. La
+        planification est conservée même si le moteur de scan redémarre
+        temporairement.
       </p>
 
       <div className="mt-5 flex flex-wrap items-center gap-2">
@@ -141,22 +171,72 @@ export function ScanSchedulePanel({
             Le site doit être vérifié et actif pour activer la planification.
           </p>
         ) : null}
+
+        <label className="block text-sm text-white/55">
+          Fréquence
+          <select
+            name="frequency"
+            value={frequency}
+            onChange={(event) => setFrequency(event.target.value as Frequency)}
+            disabled={!siteActive}
+            className="am-field mt-2 disabled:cursor-not-allowed disabled:opacity-60"
+          >
+            {(["daily", "weekly", "monthly"] as const).map((value) => (
+              <option
+                key={value}
+                value={value}
+                disabled={!allowedFrequencies.includes(value)}
+              >
+                {frequencyLabels[value]}
+                {!allowedFrequencies.includes(value) ? " — offre payante" : ""}
+              </option>
+            ))}
+          </select>
+        </label>
+
+        {!allowedFrequencies.includes("daily") ? (
+          <p className="text-xs leading-5 text-white/40">
+            L’offre gratuite permet un scan hebdomadaire ou mensuel. Le rythme
+            quotidien est inclus dans les offres payantes.
+          </p>
+        ) : null}
+
         <div className="grid gap-4 md:grid-cols-2">
-          <label className="text-sm text-white/55">
-            Jour
-            <select
-              name="dayOfWeek"
-              defaultValue={values.dayOfWeek}
-              disabled={!siteActive}
-              className="am-field mt-2 disabled:cursor-not-allowed disabled:opacity-60"
-            >
-              {dayLabels.map((label, index) => (
-                <option key={label} value={index + 1}>
-                  {label}
-                </option>
-              ))}
-            </select>
-          </label>
+          {frequency === "weekly" ? (
+            <label className="text-sm text-white/55">
+              Jour
+              <select
+                name="dayOfWeek"
+                defaultValue={values.dayOfWeek}
+                disabled={!siteActive}
+                className="am-field mt-2 disabled:cursor-not-allowed disabled:opacity-60"
+              >
+                {dayLabels.map((label, index) => (
+                  <option key={label} value={index + 1}>
+                    {label}
+                  </option>
+                ))}
+              </select>
+            </label>
+          ) : (
+            <input type="hidden" name="dayOfWeek" value={values.dayOfWeek} />
+          )}
+
+          {frequency === "monthly" ? (
+            <label className="text-sm text-white/55">
+              Jour du mois
+              <input
+                name="dayOfMonth"
+                type="number"
+                min={1}
+                max={31}
+                required
+                defaultValue={values.dayOfMonth ?? 1}
+                disabled={!siteActive}
+                className="am-field mt-2 disabled:cursor-not-allowed disabled:opacity-60"
+              />
+            </label>
+          ) : null}
 
           <label className="text-sm text-white/55">
             Heure locale

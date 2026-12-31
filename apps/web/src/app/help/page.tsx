@@ -72,7 +72,7 @@ const faq = [
   {
     question: "Quand les scans sont-ils relancés ?",
     answer:
-      "Un scan peut être lancé manuellement. Sur un domaine vérifié, un responsable peut aussi activer le planning hebdomadaire et choisir son créneau.",
+      "Un scan peut être lancé manuellement. Sur un domaine vérifié, un responsable peut aussi activer le planning automatique, choisir un rythme quotidien, hebdomadaire ou mensuel, puis son créneau.",
   },
   {
     question: "Comment supprimer un site ?",

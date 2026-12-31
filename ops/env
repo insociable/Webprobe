@@ -1,0 +1,23 @@
+# shellcheck shell=bash
+# Sourced by ops/deploy.sh and ops/rollback.sh. Never print secrets.
+# Production layout:
+#   /home/pilot/webprobe/releases/<12-char sha>
+#   /home/pilot/webprobe/current -> releases/<sha>
+#   /home/pilot/webprobe/config/production.env
+
+WEBPROBE_ROOT="${WEBPROBE_ROOT:-/home/pilot/webprobe}"
+WEBPROBE_CONFIG="${WEBPROBE_CONFIG:-${WEBPROBE_ROOT}/config/production.env}"
+WEBPROBE_RELEASES="${WEBPROBE_RELEASES:-${WEBPROBE_ROOT}/releases}"
+WEBPROBE_CURRENT="${WEBPROBE_CURRENT:-${WEBPROBE_ROOT}/current}"
+WEBPROBE_BACKUP_ROOT="${WEBPROBE_BACKUP_ROOT:-${WEBPROBE_ROOT}/var/backups}"
+WEBPROBE_RELEASE_KEEP="${WEBPROBE_RELEASE_KEEP:-5}"
+WEBPROBE_SMOKE_BASE="${WEBPROBE_SMOKE_BASE:-http://127.0.0.1:3000}"
+WEBPROBE_WEB_UNIT="${WEBPROBE_WEB_UNIT:-webprobe-web}"
+WEBPROBE_WORKER_UNIT="${WEBPROBE_WORKER_UNIT:-webprobe-worker}"
+
+if [[ -f "${WEBPROBE_CONFIG}" ]]; then
+  set -a
+  # shellcheck disable=SC1090
+  . "${WEBPROBE_CONFIG}"
+  set +a
+fi

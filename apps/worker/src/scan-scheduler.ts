@@ -1,4 +1,4 @@
-import { planFor, siteIncluded } from "@agency-saas/db";
+import { clampScanFrequency, planFor, siteIncluded } from "@agency-saas/db";
 import { ScanJobSchema, type ScanJob } from "@agency-saas/contracts";
 import {
   scanAttempts,
@@ -56,7 +56,9 @@ export async function initializeMissingScheduleCursors(
     const rows = await tx
       .select({
         id: scanSchedules.id,
+        frequency: scanSchedules.frequency,
         dayOfWeek: scanSchedules.dayOfWeek,
+        dayOfMonth: scanSchedules.dayOfMonth,
         minuteOfDay: scanSchedules.minuteOfDay,
         timeZone: scanSchedules.timeZone,
       })
@@ -72,8 +74,10 @@ export async function initializeMissingScheduleCursors(
       await tx
         .update(scanSchedules)
         .set({
-          nextRunAt: sql<Date>`public.next_weekly_scan_run(
+          nextRunAt: sql<Date>`public.next_scan_run(
+            ${row.frequency},
             ${row.dayOfWeek},
+            ${row.dayOfMonth},
             ${row.minuteOfDay},
             ${row.timeZone},
             ${now.toISOString()}::timestamptz
@@ -156,7 +160,9 @@ export async function claimDueScheduledScans(
         scheduleId: scanSchedules.id,
         organizationId: scanSchedules.organizationId,
         siteId: scanSchedules.siteId,
+        frequency: scanSchedules.frequency,
         dayOfWeek: scanSchedules.dayOfWeek,
+        dayOfMonth: scanSchedules.dayOfMonth,
         minuteOfDay: scanSchedules.minuteOfDay,
         timeZone: scanSchedules.timeZone,
         dueAt: scanSchedules.nextRunAt,
@@ -207,8 +213,10 @@ export async function claimDueScheduledScans(
       await tx
         .update(scanSchedules)
         .set({
-          nextRunAt: sql<Date>`public.next_weekly_scan_run(
+          nextRunAt: sql<Date>`public.next_scan_run(
+            ${schedule.frequency},
             ${schedule.dayOfWeek},
+            ${schedule.dayOfMonth},
             ${schedule.minuteOfDay},
             ${schedule.timeZone},
             ${now.toISOString()}::timestamptz
@@ -689,10 +697,61 @@ export async function recoverOrphanedRunningScans(
   };
 }
 
+export async function clampScanSchedulesToPlans(
+  now = new Date(),
+): Promise<number> {
+  const { db } = getDatabase();
+  const rows = await db
+    .select({
+      id: scanSchedules.id,
+      organizationId: scanSchedules.organizationId,
+      frequency: scanSchedules.frequency,
+      dayOfWeek: scanSchedules.dayOfWeek,
+      dayOfMonth: scanSchedules.dayOfMonth,
+      minuteOfDay: scanSchedules.minuteOfDay,
+      timeZone: scanSchedules.timeZone,
+      enabled: scanSchedules.enabled,
+    })
+    .from(scanSchedules);
+
+  let clamped = 0;
+  const planCache = new Map<string, Awaited<ReturnType<typeof planFor>>>();
+  for (const row of rows) {
+    let plan = planCache.get(row.organizationId);
+    if (!plan) {
+      plan = await planFor(db, row.organizationId, now);
+      planCache.set(row.organizationId, plan);
+    }
+    const frequency = clampScanFrequency(row.frequency, plan);
+    if (frequency === row.frequency) continue;
+
+    await db
+      .update(scanSchedules)
+      .set({
+        frequency,
+        nextRunAt: row.enabled
+          ? sql<Date>`public.next_scan_run(
+              ${frequency},
+              ${row.dayOfWeek},
+              ${row.dayOfMonth},
+              ${row.minuteOfDay},
+              ${row.timeZone},
+              ${now.toISOString()}::timestamptz
+            )`
+          : null,
+        updatedAt: now,
+      })
+      .where(eq(scanSchedules.id, row.id));
+    clamped += 1;
+  }
+  return clamped;
+}
+
 export async function runScheduledScanTick(
   hasJob: ScheduledJobPresenceChecker,
   now = new Date(),
 ) {
+  const clamped = await clampScanSchedulesToPlans(now);
   const initialized = await initializeMissingScheduleCursors(now);
   const staleRecovery = await recoverOrphanedRunningScans(hasJob, now);
   const cancelled = await cancelInvalidQueuedScheduledScans(now);
@@ -700,6 +759,7 @@ export async function runScheduledScanTick(
   const claim = await claimDueScheduledScans(now);
 
   return {
+    clamped,
     initialized,
     staleRecovery,
     cancelled,
@@ -721,6 +781,7 @@ export function startScheduledScanCoordinator(options: {
     try {
       const result = await runScheduledScanTick(options.hasJob);
       const activity =
+        result.clamped +
         result.initialized +
         result.staleRecovery.recovered +
         result.staleRecovery.failed +
@@ -730,6 +791,7 @@ export function startScheduledScanCoordinator(options: {
       if (activity > 0 || result.staleRecovery.inspectionFailed > 0) {
         options.logger.info(
           {
+            schedulesClamped: result.clamped,
             schedulesInitialized: result.initialized,
             staleScansChecked: result.staleRecovery.checked,
             staleScansRecovered: result.staleRecovery.recovered,

@@ -1,14 +1,23 @@
 import { randomUUID } from "node:crypto";
 import { describe, expect, it } from "vitest";
-import { memberships, organizations, sites, users } from "@agency-saas/db";
+import {
+  memberships,
+  organizations,
+  PlanLimitError,
+  sites,
+  users,
+} from "@agency-saas/db";
 import { inArray } from "drizzle-orm";
 import { db } from "../database";
 import {
+  getScanScheduleForSite,
   getWeeklyScanScheduleForSite,
   ScanScheduleError,
+  setScanScheduleForSite,
   setWeeklyScanScheduleForSite,
 } from "../scan-schedule";
 import { OrganizationAccessError } from "../organization-site-service";
+import { vi } from "vitest";
 
 const describeDatabase =
   process.env.RUN_DB_INTEGRATION === "1" ? describe : describe.skip;
@@ -204,6 +213,81 @@ describeDatabase("weekly scan schedule tenant and permission rules", () => {
       await db
         .delete(organizations)
         .where(inArray(organizations.id, organizationIds));
+    }
+  });
+
+  it("rejects a daily schedule on the free hosted plan", async () => {
+    const userId = randomUUID();
+    const organizationId = randomUUID();
+    const siteId = randomUUID();
+    vi.stubEnv("WEBPROBE_HOSTED_PLANS", "1");
+    try {
+      await db.insert(users).values({
+        id: userId,
+        email: `schedule-free-${userId}@example.invalid`,
+        displayName: "Free Owner",
+      });
+      await db.insert(organizations).values({
+        id: organizationId,
+        name: "Free Agency",
+      });
+      await db.insert(memberships).values({
+        organizationId,
+        userId,
+        role: "owner",
+      });
+      await db.insert(sites).values({
+        id: siteId,
+        organizationId,
+        name: "Verified Site",
+        canonicalUrl: "https://free.example/",
+        status: "active",
+        verifiedAt: new Date(),
+        ownershipTokenHash: "a".repeat(64),
+        ownershipRecordName: "_agency-monitor.free.example",
+        ownershipOrigin: "https://free.example",
+        ownershipGeneration: randomUUID(),
+        ownershipVerifiedAt: new Date("2026-01-01T00:00:00.000Z"),
+        ownershipRevalidatedAt: new Date("2026-01-01T00:00:00.000Z"),
+        ownershipExpiresAt: new Date(Date.now() + 365 * 86400000),
+      });
+
+      await expect(
+        setScanScheduleForSite(userId, organizationId, siteId, {
+          enabled: true,
+          frequency: "daily",
+          dayOfWeek: 1,
+          minuteOfDay: 540,
+          timeZone: "Europe/Paris",
+        }),
+      ).rejects.toBeInstanceOf(PlanLimitError);
+
+      const weekly = await setScanScheduleForSite(
+        userId,
+        organizationId,
+        siteId,
+        {
+          enabled: true,
+          frequency: "weekly",
+          dayOfWeek: 2,
+          minuteOfDay: 540,
+          timeZone: "Europe/Paris",
+        },
+      );
+      expect(weekly.frequency).toBe("weekly");
+
+      const loaded = await getScanScheduleForSite(
+        userId,
+        organizationId,
+        siteId,
+      );
+      expect(loaded?.allowedFrequencies).toEqual(["weekly", "monthly"]);
+    } finally {
+      vi.unstubAllEnvs();
+      await db.delete(users).where(inArray(users.id, [userId]));
+      await db
+        .delete(organizations)
+        .where(inArray(organizations.id, [organizationId]));
     }
   });
 });
