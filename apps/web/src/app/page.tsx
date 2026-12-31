@@ -239,6 +239,15 @@ export default async function Home() {
             >
               Licence et code source
             </a>
+            <a href="/mentions-legales" className="underline">
+              Mentions légales
+            </a>
+            <a href="/confidentialite" className="underline">
+              Confidentialité
+            </a>
+            <a href="/cgu" className="underline">
+              CGU
+            </a>
           </div>
         </details>
         <div className="md:hidden">
