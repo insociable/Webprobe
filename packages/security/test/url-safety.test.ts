@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   assertPublicHttpUrl,
+  isIpLiteral,
   isPublicIp,
   type DnsResolver,
 } from "../src/index.js";
@@ -8,6 +9,14 @@ import {
 const publicResolver: DnsResolver = async () => [
   { address: "93.184.216.34", family: 4 },
 ];
+
+describe("isIpLiteral", () => {
+  it("detects IP literals without treating hostnames as addresses", () => {
+    expect(isIpLiteral("127.0.0.1")).toBe(true);
+    expect(isIpLiteral("::1")).toBe(true);
+    expect(isIpLiteral("example.com")).toBe(false);
+  });
+});
 
 describe("isPublicIp", () => {
   it.each([
@@ -62,6 +71,29 @@ describe("assertPublicHttpUrl", () => {
         code: "non-public-ip",
       },
     );
+  });
+
+  it.each([
+    "http://2130706433/",
+    "http://0x7f000001/",
+    "http://0177.0.0.1/",
+    "http://127.1/",
+    "http://[::ffff:127.0.0.1]/",
+    "http://[::127.0.0.1]/",
+    "http://[::ffff:169.254.169.254]/",
+  ])("rejects normalized loopback or metadata form %s", async (url) => {
+    await expect(assertPublicHttpUrl(url)).rejects.toMatchObject({
+      code: "non-public-ip",
+    });
+  });
+
+  it("rejects a hostname whose DNS answer is an IPv4-mapped private address", async () => {
+    const mappedResolver: DnsResolver = async () => [
+      { address: "::ffff:10.0.0.8", family: 6 },
+    ];
+    await expect(
+      assertPublicHttpUrl("https://mapped.example", mappedResolver),
+    ).rejects.toMatchObject({ code: "non-public-ip" });
   });
 
   it("rejects mixed public and private DNS answers", async () => {

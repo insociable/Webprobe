@@ -35,11 +35,40 @@ export const defaultDnsResolver: DnsResolver = async (hostname) => {
 
 const blockedHostSuffixes = [".localhost", ".local", ".internal", ".lan"];
 
+export function isIpLiteral(address: string): boolean {
+  return ipaddr.isValid(address);
+}
+
+function ipv4FromCompatibleIpv6(parsed: ipaddr.IPv6): string | null {
+  const parts = parsed.parts;
+  if (
+    parts[0] === 0 &&
+    parts[1] === 0 &&
+    parts[2] === 0 &&
+    parts[3] === 0 &&
+    parts[4] === 0 &&
+    parts[5] === 0 &&
+    !(parts[6] === 0 && (parts[7] === 0 || parts[7] === 1))
+  ) {
+    const high = parts[6] ?? 0;
+    const low = parts[7] ?? 0;
+    return `${high >> 8}.${high & 255}.${low >> 8}.${low & 255}`;
+  }
+  return null;
+}
+
 export function isPublicIp(address: string): boolean {
   try {
-    let parsed = ipaddr.parse(address);
-    if ("isIPv4MappedAddress" in parsed && parsed.isIPv4MappedAddress()) {
-      parsed = parsed.toIPv4Address();
+    const parsed = ipaddr.parse(address);
+    if (parsed.kind() === "ipv6") {
+      const ipv6 = parsed as ipaddr.IPv6;
+      const compatible = ipv4FromCompatibleIpv6(ipv6);
+      if (compatible) {
+        return ipaddr.parse(compatible).range() === "unicast";
+      }
+      if (ipv6.isIPv4MappedAddress()) {
+        return ipv6.toIPv4Address().range() === "unicast";
+      }
     }
     return parsed.range() === "unicast";
   } catch {
