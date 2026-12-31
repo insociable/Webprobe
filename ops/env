@@ -3,21 +3,72 @@
 # Production layout:
 #   /home/pilot/webprobe/releases/<12-char sha>
 #   /home/pilot/webprobe/current -> releases/<sha>
+#   /home/pilot/webprobe/ops/env                 # live production loader
 #   /home/pilot/webprobe/config/production.env
+#   /home/pilot/webprobe/config/production-web.env
+#   /home/pilot/webprobe/config/login.env
+#   /home/pilot/webprobe/config/stripe.env
+#
+# The systemd user units are not fully versioned in this repository. When the
+# live loader /home/pilot/webprobe/ops/env is present, source it so PATH,
+# XDG_RUNTIME_DIR and the four EnvironmentFile entries stay aligned with
+# production. Otherwise load the four files below, in that order.
 
 WEBPROBE_ROOT="${WEBPROBE_ROOT:-/home/pilot/webprobe}"
-WEBPROBE_CONFIG="${WEBPROBE_CONFIG:-${WEBPROBE_ROOT}/config/production.env}"
+WEBPROBE_CONFIG_DIR="${WEBPROBE_CONFIG_DIR:-${WEBPROBE_ROOT}/config}"
+WEBPROBE_CONFIG="${WEBPROBE_CONFIG:-${WEBPROBE_CONFIG_DIR}/production.env}"
+WEBPROBE_PRODUCTION_ENV_LOADER="${WEBPROBE_PRODUCTION_ENV_LOADER:-${WEBPROBE_ROOT}/ops/env}"
 WEBPROBE_RELEASES="${WEBPROBE_RELEASES:-${WEBPROBE_ROOT}/releases}"
 WEBPROBE_CURRENT="${WEBPROBE_CURRENT:-${WEBPROBE_ROOT}/current}"
 WEBPROBE_BACKUP_ROOT="${WEBPROBE_BACKUP_ROOT:-${WEBPROBE_ROOT}/var/backups}"
 WEBPROBE_RELEASE_KEEP="${WEBPROBE_RELEASE_KEEP:-5}"
 WEBPROBE_SMOKE_BASE="${WEBPROBE_SMOKE_BASE:-http://127.0.0.1:3000}"
+WEBPROBE_SMOKE_HOST="${WEBPROBE_SMOKE_HOST:-webprobe.fr}"
 WEBPROBE_WEB_UNIT="${WEBPROBE_WEB_UNIT:-webprobe-web}"
 WEBPROBE_WORKER_UNIT="${WEBPROBE_WORKER_UNIT:-webprobe-worker}"
 
-if [[ -f "${WEBPROBE_CONFIG}" ]]; then
-  set -a
-  # shellcheck disable=SC1090
-  . "${WEBPROBE_CONFIG}"
-  set +a
+webprobe_source_env_file() {
+  local file="$1"
+  if [[ -f "${file}" ]]; then
+    set -a
+    # shellcheck disable=SC1090
+    . "${file}"
+    set +a
+  fi
+}
+
+webprobe_apply_runtime_overrides() {
+  export XDG_RUNTIME_DIR="${XDG_RUNTIME_DIR:-/run/user/$(id -u)}"
+  case ":${PATH}:" in
+    *:"${HOME}/.local/bin":*) ;;
+    *) PATH="${HOME}/.local/bin:${PATH}" ;;
+  esac
+  case ":${PATH}:" in
+    *:/usr/local/bin:*) ;;
+    *) PATH="/usr/local/bin:${PATH}" ;;
+  esac
+  export PATH
+}
+
+_webprobe_this_env="$(readlink -f "${BASH_SOURCE[0]}" 2>/dev/null || printf '%s' "${BASH_SOURCE[0]}")"
+_webprobe_prod_loader=""
+if [[ -f "${WEBPROBE_PRODUCTION_ENV_LOADER}" ]]; then
+  _webprobe_prod_loader="$(readlink -f "${WEBPROBE_PRODUCTION_ENV_LOADER}" 2>/dev/null || printf '%s' "${WEBPROBE_PRODUCTION_ENV_LOADER}")"
 fi
+_webprobe_default_config="${WEBPROBE_CONFIG_DIR}/production.env"
+
+if [[ "${WEBPROBE_CONFIG}" != "${_webprobe_default_config}" ]]; then
+  # Explicit override, used by isolated tests.
+  webprobe_source_env_file "${WEBPROBE_CONFIG}"
+elif [[ -n "${_webprobe_prod_loader}" && "${_webprobe_prod_loader}" != "${_webprobe_this_env}" ]]; then
+  webprobe_source_env_file "${WEBPROBE_PRODUCTION_ENV_LOADER}"
+else
+  webprobe_source_env_file "${WEBPROBE_CONFIG_DIR}/production.env"
+  webprobe_source_env_file "${WEBPROBE_CONFIG_DIR}/production-web.env"
+  webprobe_source_env_file "${WEBPROBE_CONFIG_DIR}/login.env"
+  webprobe_source_env_file "${WEBPROBE_CONFIG_DIR}/stripe.env"
+fi
+
+webprobe_apply_runtime_overrides
+
+unset _webprobe_this_env _webprobe_prod_loader _webprobe_default_config

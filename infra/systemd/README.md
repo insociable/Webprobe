@@ -22,9 +22,13 @@ systemctl --user restart webprobe-web webprobe-worker
 journalctl --user -u webprobe-web -n 200 --no-pager
 ```
 
-Le code servi est `/home/pilot/webprobe/current`. La configuration est
-`/home/pilot/webprobe/config/production.env`. Les déploiements passent par
-`ops/deploy.sh` et `ops/rollback.sh`.
+Le code servi est `/home/pilot/webprobe/current`. La configuration réelle
+est chargée par `/home/pilot/webprobe/ops/env` à partir de
+`config/production.env`, `production-web.env`, `login.env` et `stripe.env`,
+avec `PATH` et `XDG_RUNTIME_DIR`. Les unités utilisateur de production ne
+sont pas toutes versionnées ici ; comparer le chargeur installé avant un
+déploiement. Les déploiements passent par `ops/deploy.sh` et
+`ops/rollback.sh`.
 
 Ne pas redémarrer `webprobe-db`, `webprobe-queue`, `webprobe-proxy` ou
 `webprobe-tunnel` pour un déploiement applicatif ordinaire.
@@ -53,4 +57,4 @@ ajoute `var/backups/db-<UTC>` avant migration.
 ## Secrets
 
 Les unités ne contiennent aucun secret applicatif. Ne jamais afficher
-`production.env`.
+`production.env`, `production-web.env`, `login.env` ni `stripe.env`.

@@ -2,6 +2,8 @@ import { isIP } from "node:net";
 
 type EnvLike = Record<string, string | undefined>;
 
+type RequestInitWithDuplex = RequestInit & { duplex?: "half" };
+
 export function trustCloudflareConnectingIp(
   env: EnvLike = process.env,
 ): boolean {
@@ -57,6 +59,19 @@ export function resolveTrustedClientIp(
   );
 }
 
+function requestHasBody(method: string): boolean {
+  return method !== "GET" && method !== "HEAD";
+}
+
+/**
+ * Rebuild a Fetch Request from URL + init fields.
+ *
+ * Next.js 16 route handlers receive a Proxy around NextRequest. On Node.js 24
+ * that Proxy cannot forward undici private fields, so `new Request(request)`
+ * throws TypeError: Cannot read private member #state. Reconstructing from
+ * request.url keeps method, headers, abort signal and body without cloning
+ * the proxied object.
+ */
 export function withTrustedClientIp(
   request: Request,
   env: EnvLike = process.env,
@@ -71,5 +86,17 @@ export function withTrustedClientIp(
     headers.set("x-real-ip", trusted);
   }
 
-  return new Request(request, { headers });
+  const method = request.method.toUpperCase();
+  const init: RequestInitWithDuplex = {
+    method,
+    headers,
+    signal: request.signal,
+  };
+
+  if (requestHasBody(method)) {
+    init.body = request.body;
+    init.duplex = "half";
+  }
+
+  return new Request(request.url, init);
 }

@@ -24,6 +24,22 @@ const EMAIL_PATHS = new Set([
 type MemoryEntry = { count: number; resetAt: number };
 
 const memoryStore = new Map<string, MemoryEntry>();
+export const AUTH_RATE_LIMIT_MEMORY_MAX = 10_000;
+
+function purgeExpiredMemoryEntries(now: number) {
+  for (const [key, entry] of memoryStore) {
+    if (entry.resetAt <= now) {
+      memoryStore.delete(key);
+    }
+  }
+}
+
+function evictOldestMemoryEntry() {
+  const oldest = memoryStore.keys().next().value;
+  if (oldest !== undefined) {
+    memoryStore.delete(oldest);
+  }
+}
 
 export function isAuthRateLimitedPath(path: string): boolean {
   return EMAIL_PATHS.has(path);
@@ -40,8 +56,15 @@ export function authRateLimitKey(
 
 function consumeMemory(key: string, windowSeconds: number, max: number) {
   const now = Date.now();
+  purgeExpiredMemoryEntries(now);
   const current = memoryStore.get(key);
   if (!current || current.resetAt <= now) {
+    if (
+      !memoryStore.has(key) &&
+      memoryStore.size >= AUTH_RATE_LIMIT_MEMORY_MAX
+    ) {
+      evictOldestMemoryEntry();
+    }
     memoryStore.set(key, { count: 1, resetAt: now + windowSeconds * 1000 });
     return { allowed: true, retryAfter: null as number | null };
   }
@@ -75,6 +98,10 @@ export async function consumeAuthRateLimit(
 
 export function resetAuthRateLimitMemoryForTests() {
   memoryStore.clear();
+}
+
+export function authRateLimitMemorySizeForTests() {
+  return memoryStore.size;
 }
 
 export const authRateLimitStorage = {

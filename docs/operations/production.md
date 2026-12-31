@@ -11,7 +11,11 @@ L'application vit sous le compte `pilot` :
 /home/pilot/webprobe/
   releases/<sha-12>/
   current -> releases/<sha-12>
+  ops/env
   config/production.env
+  config/production-web.env
+  config/login.env
+  config/stripe.env
   var/backups/db-<UTC>/
 ```
 
@@ -59,8 +63,12 @@ legacy.
 ## Déploiement versionné
 
 Les scripts `ops/deploy.sh` et `ops/rollback.sh` refusent root, acceptent
-`--dry-run` et chargent l'environnement avec `. ops/env`. Ce fichier source
-`/home/pilot/webprobe/config/production.env` sans jamais l'afficher.
+`--dry-run` et chargent l'environnement avec `. ops/env`. Si le chargeur
+réel `/home/pilot/webprobe/ops/env` est présent, il est sourcé en priorité :
+il applique `PATH`, `XDG_RUNTIME_DIR` et les quatre fichiers
+`config/production.env`, `production-web.env`, `login.env` et `stripe.env`.
+Sinon le `ops/env` du dépôt charge ces quatre fichiers dans cet ordre, sans
+jamais les afficher.
 
 ```bash
 cd /chemin/du/checkout
@@ -77,8 +85,10 @@ ops/deploy.sh
 4. `pnpm --filter @agency-saas/db db:migrate` ;
 5. bascule atomique `ln -sfn … current.tmp && mv -Tf current.tmp current` ;
 6. redémarrer uniquement `webprobe-web` et `webprobe-worker` ;
-7. smoke tests sur `http://127.0.0.1:3000` : `/`, `/sign-in`,
-   `/etat-du-service`, `/robot`, `/api/health/ready` ;
+7. smoke tests sur `http://127.0.0.1:3000` avec `Host: webprobe.fr` : `/`,
+   `/sign-in`, `/etat-du-service`, `/robot`, `/api/health/ready`, puis un
+   POST JSON vide vers `/api/auth/sign-in/email-otp` qui doit répondre 4xx
+   (un 5xx déclenche le retour arrière) ;
 8. si un smoke échoue, rétablir le symlink précédent et redémarrer Web +
    worker ;
 9. conserver les `WEBPROBE_RELEASE_KEEP` dernières releases (défaut 5).
@@ -132,7 +142,7 @@ Endpoints :
 - `/api/health/ready` : état des dépendances requises.
 
 ```bash
-curl -fsS http://127.0.0.1:3000/api/health/ready
+curl -fsS -H "Host: webprobe.fr" http://127.0.0.1:3000/api/health/ready
 curl -fsS https://webprobe.fr/api/health/ready
 ```
 
@@ -194,10 +204,16 @@ Répliquer hors hôte selon la même exigence que les archives `age`.
 ## Fichiers d'environnement
 
 ```text
+/home/pilot/webprobe/ops/env
 /home/pilot/webprobe/config/production.env
+/home/pilot/webprobe/config/production-web.env
+/home/pilot/webprobe/config/login.env
+/home/pilot/webprobe/config/stripe.env
 ```
 
-Le fichier reste hors Git, permissions restrictives. Ne jamais l'afficher.
+Ces fichiers restent hors Git, permissions restrictives. Ne jamais les
+afficher. Le chargeur de production pose aussi `PATH` et
+`XDG_RUNTIME_DIR` pour `systemctl --user`.
 
 Variables utiles :
 

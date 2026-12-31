@@ -143,7 +143,7 @@ Les tests d'intégration PostgreSQL et Valkey nécessitent leur environnement d�
 
 ## Production
 
-Pour l’instance officielle `https://webprobe.fr`, le code servi est `/home/pilot/webprobe/current`, les releases sont sous `/home/pilot/webprobe/releases/<sha-12>` et la configuration sous `/home/pilot/webprobe/config/production.env`. Les unités utilisateur sont `webprobe-web` et `webprobe-worker`. Les chemins `/srv/webprobe` et les unités `agency-saas-*.service` sont legacy.
+Pour l’instance officielle `https://webprobe.fr`, le code servi est `/home/pilot/webprobe/current`, les releases sont sous `/home/pilot/webprobe/releases/<sha-12>` et la configuration est chargée par `/home/pilot/webprobe/ops/env` (`config/production.env`, `production-web.env`, `login.env`, `stripe.env`). Les unités utilisateur sont `webprobe-web` et `webprobe-worker`. Les chemins `/srv/webprobe` et les unités `agency-saas-*.service` sont legacy.
 
 Les procédures d'exploitation, de déploiement, de diagnostic et de retour arrière sont documentées dans `docs/operations/production.md`.
 

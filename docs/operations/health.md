@@ -38,6 +38,7 @@ pnpm --filter @agency-saas/worker diagnostics
 Pour la production :
 
 ```bash
+curl -fsS -H "Host: webprobe.fr" http://127.0.0.1:3000/api/health/ready
 curl -fsS https://webprobe.fr/api/health/ready
 systemctl --user is-active webprobe-web webprobe-worker
 ```
