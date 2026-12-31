@@ -40,6 +40,33 @@ export async function sendAuthOtpEmail(input: {
   });
 }
 
+export async function sendOrganizationInvitationEmail(input: {
+  email: string;
+  organizationName: string;
+  roleLabel: string;
+  acceptUrl: string;
+  expiresAt: Date;
+}): Promise<void> {
+  const expires = new Intl.DateTimeFormat("fr-FR", {
+    dateStyle: "long",
+    timeStyle: "short",
+    timeZone: "Europe/Paris",
+  }).format(input.expiresAt);
+
+  await transporter.sendMail({
+    from: process.env.SMTP_FROM ?? "no-reply@agency-monitor.local",
+    to: input.email,
+    subject: `Invitation à rejoindre ${input.organizationName} sur WebProbe`,
+    text:
+      `Vous êtes invité à rejoindre l’organisation « ${input.organizationName} » sur WebProbe.\n\n` +
+      `Rôle proposé : ${input.roleLabel}.\n\n` +
+      `Pour accepter, ouvrez ce lien puis connectez-vous avec cette adresse e-mail :\n` +
+      `${input.acceptUrl}\n\n` +
+      `Ce lien expire le ${expires} et ne peut servir qu’une fois.\n` +
+      "Si vous n’attendiez pas cette invitation, ignorez ce message.\n",
+  });
+}
+
 export async function sendAccountDeletionOtpEmail(input: {
   email: string;
   otp: string;

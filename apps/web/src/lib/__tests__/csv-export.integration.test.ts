@@ -1,0 +1,131 @@
+import { randomUUID } from "node:crypto";
+import { describe, expect, it } from "vitest";
+import {
+  findings,
+  memberships,
+  organizations,
+  scans,
+  sites,
+  users,
+} from "@agency-saas/db";
+import { db } from "../database";
+import {
+  exportOrganizationSitesCsv,
+  exportScanFindingsCsv,
+} from "../csv-export";
+import { OrganizationAccessError } from "../organization-site-service";
+
+const describeDatabase =
+  process.env.RUN_DB_INTEGRATION === "1" ? describe : describe.skip;
+
+describeDatabase("CSV export tenant isolation", () => {
+  it("exports only the current organization and sanitizes formula cells", async () => {
+    const ownerId = randomUUID();
+    const outsiderId = randomUUID();
+    const organizationId = randomUUID();
+    const otherOrganizationId = randomUUID();
+    const siteId = randomUUID();
+    const otherSiteId = randomUUID();
+    const scanId = randomUUID();
+
+    await db.insert(users).values([
+      {
+        id: ownerId,
+        email: `csv-owner-${ownerId}@example.invalid`,
+        displayName: "Owner",
+      },
+      {
+        id: outsiderId,
+        email: `csv-out-${outsiderId}@example.invalid`,
+        displayName: "Outsider",
+      },
+    ]);
+    await db.insert(organizations).values([
+      { id: organizationId, name: "CSV Org" },
+      { id: otherOrganizationId, name: "Other CSV Org" },
+    ]);
+    await db.insert(memberships).values([
+      { organizationId, userId: ownerId, role: "owner" },
+      {
+        organizationId: otherOrganizationId,
+        userId: outsiderId,
+        role: "owner",
+      },
+    ]);
+    await db.insert(sites).values([
+      {
+        id: siteId,
+        organizationId,
+        name: '=HYPERLINK("https://evil.test")',
+        canonicalUrl: "https://csv.example/",
+        status: "active",
+        verifiedAt: new Date(),
+      },
+      {
+        id: otherSiteId,
+        organizationId: otherOrganizationId,
+        name: "Secret site",
+        canonicalUrl: "https://secret.example/",
+        status: "active",
+        verifiedAt: new Date(),
+      },
+    ]);
+    await db.insert(scans).values({
+      id: scanId,
+      organizationId,
+      siteId,
+      status: "completed",
+      trigger: "manual",
+      scanMode: "verified_monitoring",
+      completedAt: new Date(),
+    });
+    await db.insert(findings).values({
+      organizationId,
+      scanId,
+      category: "security-header",
+      severity: "high",
+      code: "security-header.csp.missing",
+      title: "+cmd|'/c calc'!A0",
+      pageUrl: "https://csv.example/",
+      fingerprint: "d".repeat(64),
+    });
+
+    const sitesCsv = await exportOrganizationSitesCsv({
+      userId: ownerId,
+      organizationId,
+      separator: ";",
+    });
+    expect(sitesCsv.body.startsWith("\uFEFF")).toBe(true);
+    expect(sitesCsv.body).toContain("Organisation;Nom;URL;Statut");
+    expect(sitesCsv.body).toContain("'=HYPERLINK");
+    expect(sitesCsv.body).not.toContain("Secret site");
+
+    await expect(
+      exportOrganizationSitesCsv({
+        userId: outsiderId,
+        organizationId,
+        separator: ";",
+      }),
+    ).rejects.toBeInstanceOf(OrganizationAccessError);
+
+    const findingsCsv = await exportScanFindingsCsv({
+      userId: ownerId,
+      organizationId,
+      siteId,
+      scanId,
+      separator: ";",
+    });
+    expect(findingsCsv.body).toContain("'+cmd");
+    expect(findingsCsv.body).toContain("Gravité");
+
+    await expect(
+      exportScanFindingsCsv({
+        userId: outsiderId,
+        organizationId,
+        siteId,
+        scanId,
+        separator: ";",
+      }),
+    ).rejects.toBeInstanceOf(OrganizationAccessError);
+  });
+});

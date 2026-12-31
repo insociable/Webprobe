@@ -106,19 +106,32 @@ export default async function SitesPage({
             et lancez un nouvel audit.
           </p>
         </div>
-        {createSiteHref ? (
-          <div className="flex flex-wrap gap-2">
-            <Link
-              href={createSiteHref.replace(/\/new$/, "/import")}
+        <div className="flex flex-wrap gap-2">
+          {organizations.map(([organizationId, organizationName]) => (
+            <a
+              key={organizationId}
+              href={`/api/organizations/${organizationId}/sites/export`}
               className="am-button-secondary"
             >
-              Importer un CSV
-            </Link>
-            <Link href={createSiteHref} className="am-button-primary">
-              Ajouter un site <span aria-hidden="true">+</span>
-            </Link>
-          </div>
-        ) : null}
+              {organizations.length === 1
+                ? "Exporter les sites en CSV"
+                : `Exporter ${organizationName}`}
+            </a>
+          ))}
+          {createSiteHref ? (
+            <>
+              <Link
+                href={createSiteHref.replace(/\/new$/, "/import")}
+                className="am-button-secondary"
+              >
+                Importer un CSV
+              </Link>
+              <Link href={createSiteHref} className="am-button-primary">
+                Ajouter un site <span aria-hidden="true">+</span>
+              </Link>
+            </>
+          ) : null}
+        </div>
       </section>
 
       <section className="py-9" aria-label="Liste des sites">
