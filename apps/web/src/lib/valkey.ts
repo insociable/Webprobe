@@ -17,6 +17,15 @@ export function getValkey(): Redis | null {
   return client;
 }
 
+const incrementWindowScript = `
+local count = redis.call("INCR", KEYS[1])
+local ttl = redis.call("TTL", KEYS[1])
+if ttl < 0 then
+  redis.call("EXPIRE", KEYS[1], ARGV[1])
+end
+return count
+`;
+
 export async function incrementWindowCounter(
   key: string,
   windowSeconds: number,
@@ -27,11 +36,13 @@ export async function incrementWindowCounter(
     if (redis.status === "wait") {
       await redis.connect();
     }
-    const count = await redis.incr(key);
-    if (count === 1) {
-      await redis.expire(key, windowSeconds);
-    }
-    return count;
+    const count = await redis.eval(
+      incrementWindowScript,
+      1,
+      key,
+      String(windowSeconds),
+    );
+    return typeof count === "number" ? count : Number(count);
   } catch {
     redis.disconnect();
     client = null;

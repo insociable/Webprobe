@@ -1,5 +1,8 @@
 import type { Metadata } from "next";
+import { requireLegalPagesEnabled } from "../../lib/legal-pages";
 import { LegalPage, LegalPlaceholder } from "../../components/legal-page";
+
+export const dynamic = "force-dynamic";
 
 export const metadata: Metadata = {
   title: "Politique de confidentialité | WebProbe",
@@ -9,6 +12,7 @@ export const metadata: Metadata = {
 };
 
 export default function ConfidentialitePage() {
+  requireLegalPagesEnabled();
   return (
     <LegalPage kicker="Vie privée" title="Politique de confidentialité">
       <section>

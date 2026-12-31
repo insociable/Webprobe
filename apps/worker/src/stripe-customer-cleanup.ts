@@ -6,11 +6,27 @@ import { getDatabase } from "./database.js";
 
 const INTERVAL_MS = 60_000;
 const BATCH_SIZE = 20;
+const MAX_RETRY_DELAY_MS = 60 * 60_000;
 
-function stripeSecret(): string | null {
-  const secret = process.env.STRIPE_SECRET_KEY?.trim();
+export function stripeCleanupRetryDelayMs(attempts: number): number {
+  return Math.min(
+    MAX_RETRY_DELAY_MS,
+    60_000 * 2 ** Math.min(Math.max(attempts - 1, 0), 6),
+  );
+}
+
+export function stripeCleanupConfigured(
+  env: Record<string, string | undefined> = process.env,
+): boolean {
+  return stripeSecret(env) !== null;
+}
+
+function stripeSecret(
+  env: Record<string, string | undefined> = process.env,
+): string | null {
+  const secret = env.STRIPE_SECRET_KEY?.trim();
   if (!secret) return null;
-  const live = process.env.WEBPROBE_STRIPE_LIVE === "1";
+  const live = env.WEBPROBE_STRIPE_LIVE === "1";
   if (!secret.startsWith(live ? "sk_live_" : "sk_test_")) return null;
   return secret;
 }
@@ -36,8 +52,12 @@ async function cancelSubscriptions(customerId: string): Promise<void> {
 export async function purgePendingStripeCustomers(
   now = new Date(),
 ): Promise<{ checked: number; completed: number; retried: number }> {
-  const { db } = getDatabase();
   const result = { checked: 0, completed: 0, retried: 0 };
+  if (!stripeCleanupConfigured()) {
+    return result;
+  }
+
+  const { db } = getDatabase();
   const tasks = await db
     .select()
     .from(stripeCustomerCleanupTasks)
@@ -70,12 +90,15 @@ export async function purgePendingStripeCustomers(
         result.completed += 1;
         continue;
       }
+      const attempts = task.attempts + 1;
       await db
         .update(stripeCustomerCleanupTasks)
         .set({
           attempts: sql`${stripeCustomerCleanupTasks.attempts} + 1`,
           lastErrorCode: code.slice(0, 120),
-          nextAttemptAt: new Date(now.getTime() + 60_000),
+          nextAttemptAt: new Date(
+            now.getTime() + stripeCleanupRetryDelayMs(attempts),
+          ),
         })
         .where(eq(stripeCustomerCleanupTasks.id, task.id));
       result.retried += 1;

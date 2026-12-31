@@ -1,5 +1,6 @@
 import Link from "next/link";
 import type { ReactNode } from "react";
+import { legalPagesEnabled } from "../lib/legal-pages";
 import { ProductMark } from "./product-mark";
 
 export function LegalPlaceholder({ children }: { children: ReactNode }) {
@@ -25,20 +26,22 @@ export function LegalPage({
         <Link href="/">
           <ProductMark />
         </Link>
-        <nav
-          aria-label="Pages légales"
-          className="flex flex-wrap gap-4 text-sm"
-        >
-          <Link href="/mentions-legales" className="underline">
-            Mentions légales
-          </Link>
-          <Link href="/confidentialite" className="underline">
-            Confidentialité
-          </Link>
-          <Link href="/cgu" className="underline">
-            CGU
-          </Link>
-        </nav>
+        {legalPagesEnabled() ? (
+          <nav
+            aria-label="Pages légales"
+            className="flex flex-wrap gap-4 text-sm"
+          >
+            <Link href="/mentions-legales" className="underline">
+              Mentions légales
+            </Link>
+            <Link href="/confidentialite" className="underline">
+              Confidentialité
+            </Link>
+            <Link href="/cgu" className="underline">
+              CGU
+            </Link>
+          </nav>
+        ) : null}
       </header>
       <main id="contenu-principal" className="py-12" tabIndex={-1}>
         <p className="am-kicker">{kicker}</p>

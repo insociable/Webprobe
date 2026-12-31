@@ -7,7 +7,8 @@
       "env": [
         "BETTER_AUTH_URL",
         "WEBPROBE_HOSTED_PLANS",
-        "WEBPROBE_HSTS_MAX_AGE"
+        "WEBPROBE_HSTS_MAX_AGE",
+        "WEBPROBE_LEGAL_PAGES_ENABLED"
       ],
       "passThroughEnv": [
         "DATABASE_URL",
@@ -48,7 +49,8 @@
         "BETTER_AUTH_SECRET",
         "BETTER_AUTH_URL",
         "AGENCY_TEST_ISOLATED",
-        "PLAYWRIGHT_BROWSERS_PATH"
+        "PLAYWRIGHT_BROWSERS_PATH",
+        "WEBPROBE_LEGAL_PAGES_ENABLED"
       ]
     }
   }

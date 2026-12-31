@@ -1,5 +1,8 @@
 import type { Metadata } from "next";
+import { requireLegalPagesEnabled } from "../../lib/legal-pages";
 import { LegalPage, LegalPlaceholder } from "../../components/legal-page";
+
+export const dynamic = "force-dynamic";
 
 export const metadata: Metadata = {
   title: "Mentions légales | WebProbe",
@@ -8,6 +11,7 @@ export const metadata: Metadata = {
 };
 
 export default function MentionsLegalesPage() {
+  requireLegalPagesEnabled();
   return (
     <LegalPage kicker="Informations légales" title="Mentions légales">
       <section>

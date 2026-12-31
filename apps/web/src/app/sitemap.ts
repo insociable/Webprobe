@@ -1,7 +1,10 @@
 import type { MetadataRoute } from "next";
+import { legalPagesEnabled } from "../lib/legal-pages";
+
+export const dynamic = "force-dynamic";
 
 export default function sitemap(): MetadataRoute.Sitemap {
-  return [
+  const pages: MetadataRoute.Sitemap = [
     {
       url: "https://webprobe.fr/exemple",
       changeFrequency: "monthly",
@@ -12,6 +15,14 @@ export default function sitemap(): MetadataRoute.Sitemap {
       changeFrequency: "weekly",
       priority: 1,
     },
+  ];
+
+  if (!legalPagesEnabled()) {
+    return pages;
+  }
+
+  return [
+    ...pages,
     {
       url: "https://webprobe.fr/mentions-legales",
       changeFrequency: "yearly",

@@ -5,6 +5,7 @@ import Link from "next/link";
 import { hostedPlans, plansEnabled, proPriceCents } from "@agency-saas/db";
 import { ProductMark } from "@/components/product-mark";
 import { ThemeToggle } from "@/components/theme-toggle";
+import { legalPagesEnabled } from "@/lib/legal-pages";
 import { ReportPreview } from "./report-preview";
 
 export const metadata: Metadata = {
@@ -31,6 +32,7 @@ export default async function Home() {
   const nonce = (await headers()).get("x-nonce") ?? undefined;
   const hosted = plansEnabled();
   const available = acceptsSubscriptions(billingConfig());
+  const showLegalPages = legalPagesEnabled();
   return (
     <>
       <script
@@ -259,15 +261,19 @@ export default async function Home() {
           aria-label="Liens légaux"
           className="flex flex-wrap items-center gap-4"
         >
-          <a href="/mentions-legales" className="underline">
-            Mentions légales
-          </a>
-          <a href="/confidentialite" className="underline">
-            Confidentialité
-          </a>
-          <a href="/cgu" className="underline">
-            CGU
-          </a>
+          {showLegalPages ? (
+            <>
+              <a href="/mentions-legales" className="underline">
+                Mentions légales
+              </a>
+              <a href="/confidentialite" className="underline">
+                Confidentialité
+              </a>
+              <a href="/cgu" className="underline">
+                CGU
+              </a>
+            </>
+          ) : null}
           <a
             href="https://github.com/insociable/Webprobe"
             className="underline"

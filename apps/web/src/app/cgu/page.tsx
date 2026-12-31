@@ -1,5 +1,8 @@
 import type { Metadata } from "next";
+import { requireLegalPagesEnabled } from "../../lib/legal-pages";
 import { LegalPage, LegalPlaceholder } from "../../components/legal-page";
+
+export const dynamic = "force-dynamic";
 
 export const metadata: Metadata = {
   title: "Conditions générales d’utilisation | WebProbe",
@@ -8,6 +11,7 @@ export const metadata: Metadata = {
 };
 
 export default function CguPage() {
+  requireLegalPagesEnabled();
   return (
     <LegalPage kicker="Contrat" title="Conditions générales d’utilisation">
       <section>
