@@ -8,6 +8,8 @@
 
 L'état de disponibilité renvoie HTTP 503 lorsqu'un composant requis est indisponible. La réponse publique reste volontairement synthétique et n'expose pas les détails métier des organisations ou des scans.
 
+La page `/etat-du-service` présente le même résumé en français (OK ou dégradé) pour les visiteurs. Les endpoints `/api/health*` restent inchangés.
+
 ## Signal de vie du worker
 
 Le worker publie périodiquement dans Valkey un état de santé avec expiration. Un signal de vie absent ou périmé fait échouer l'état de disponibilité.

@@ -20,7 +20,10 @@ describe("portal navigation copy", () => {
     );
     expect(shell).toContain('href: "/sites"');
     expect(shell).toContain("Mes sites");
+    expect(shell).toContain("Retour au site");
+    expect(shell).toContain("<SignOutButton");
     expect(shell).not.toContain("Sites / Monitoring");
+    expect(shell).not.toContain("Quitter");
     expect(sites).toContain("Problèmes relevés");
     expect(addSite).toContain("Ajoutez l’adresse de votre site");
     expect(addSite).toContain("n’est pas une certification");

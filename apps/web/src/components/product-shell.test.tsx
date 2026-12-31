@@ -5,7 +5,9 @@ vi.mock("next/navigation", () => ({ usePathname: () => "/sites" }));
 vi.mock("@/components/workspace-account-menu", () => ({
   WorkspaceAccountMenu: () => null,
 }));
-vi.mock("@/components/sign-out-button", () => ({ SignOutButton: () => null }));
+vi.mock("@/components/sign-out-button", () => ({
+  SignOutButton: () => <button type="button">Se déconnecter</button>,
+}));
 vi.mock("@/components/product-mark", () => ({ ProductMark: () => null }));
 vi.mock("@/components/theme-toggle", () => ({ ThemeToggle: () => null }));
 vi.mock("@/components/workspace-nav-link", () => ({
@@ -42,4 +44,21 @@ describe("workspace breadcrumbs", () => {
       }
     },
   );
+});
+
+describe("workspace logout and public return", () => {
+  it("renders a labelled logout control and a link back to the public site", () => {
+    const html = renderToStaticMarkup(
+      <WorkspaceShell trail={[{ label: "Mes sites" }]}>
+        <h1>Page de test</h1>
+      </WorkspaceShell>,
+    );
+
+    expect(html).toContain("Se déconnecter");
+    expect(html).toContain('href="/"');
+    expect(html).toContain("Retour au site");
+    expect(html).toContain('href="/etat-du-service"');
+    expect(html).not.toContain("Quitter");
+    expect(html).not.toContain("/api/health");
+  });
 });

@@ -58,7 +58,7 @@ describe("finding remediation catalog", () => {
     const main = getFindingRemediation("accessibility.landmark-one-main");
 
     expect(region?.steps.length).toBeGreaterThanOrEqual(4);
-    expect(region?.summary).toContain("landmarks");
+    expect(region?.summary).toContain("zones de repère");
     expect(main?.steps.length).toBeGreaterThanOrEqual(4);
     expect(main?.summary).toContain("contenu principal");
   });

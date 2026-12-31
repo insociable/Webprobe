@@ -3,11 +3,37 @@ import Link from "next/link";
 import { ProductMark } from "@/components/product-mark";
 import { PrintReportButton } from "@/components/print-report-button";
 import { reportExamples, timeline } from "../report-examples";
+const exampleTitle = "Exemple de bilan mensuel | WebProbe";
+const exampleDescription =
+  "Découvrez comment un audit révèle une erreur et comment vérifier la correction.";
+
 export const metadata: Metadata = {
-  title: "Exemple de bilan mensuel | WebProbe",
-  description:
-    "Découvrez comment un audit révèle une erreur et comment vérifier la correction.",
+  title: exampleTitle,
+  description: exampleDescription,
   alternates: { canonical: "/exemple" },
+  openGraph: {
+    title: exampleTitle,
+    description: exampleDescription,
+    url: "https://webprobe.fr/exemple",
+    siteName: "WebProbe",
+    type: "website",
+    locale: "fr_FR",
+    images: [
+      {
+        url: "/og/webprobe-share.png?v=2",
+        width: 1200,
+        height: 630,
+        alt: "WebProbe — audit, monitoring, sécurité, performances et SEO",
+        type: "image/png",
+      },
+    ],
+  },
+  twitter: {
+    card: "summary_large_image",
+    title: exampleTitle,
+    description: exampleDescription,
+    images: ["/og/webprobe-share.png?v=2"],
+  },
 };
 export default async function Example({
   searchParams,

@@ -284,7 +284,7 @@ export default async function Home() {
         <details>
           <summary className="cursor-pointer">À propos de WebProbe</summary>
           <div className="mt-3 flex flex-wrap gap-4">
-            <a href="/api/health" className="underline">
+            <a href="/etat-du-service" className="underline">
               État du service
             </a>
           </div>

@@ -371,8 +371,8 @@ export default async function SitePage({
           <p className="font-semibold text-amber-100">Site créé.</p>
           <p className="mt-2 max-w-3xl text-base leading-6 text-amber-100/70">
             L’audit public n’a pas pu démarrer automatiquement, par exemple à
-            cause d’un quota, d’un cooldown ou d’un scan déjà actif. Vous pouvez
-            le relancer avec le bouton ci-dessus.
+            cause d’un quota, d’un délai d’attente ou d’un scan déjà actif. Vous
+            pouvez le relancer avec le bouton ci-dessus.
           </p>
         </section>
       ) : null}

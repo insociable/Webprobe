@@ -30,14 +30,14 @@ const faq = [
       "Vous recevez un code à usage unique par e-mail pour chaque connexion. Pensez à activer la double authentification sur votre messagerie.",
   },
   {
-    question: "Qu’est-ce qu’un Public Audit ?",
+    question: "Qu’est-ce qu’un audit public ?",
     answer:
       "L’audit public vérifie ponctuellement les ressources accessibles à tout visiteur. Il respecte les limites de consultation et les consignes du fichier robots.txt.",
   },
   {
-    question: "Quelle différence entre Public Audit et monitoring ?",
+    question: "Quelle différence entre audit public et monitoring ?",
     answer:
-      "Le Public Audit peut fonctionner avant vérification du domaine. Le monitoring est réservé aux domaines vérifiés et ajoute les scans récurrents, les comparaisons et les alertes associées.",
+      "L’audit public peut fonctionner avant vérification du domaine. Le monitoring est réservé aux domaines vérifiés et ajoute les scans récurrents, les comparaisons et les alertes associées.",
   },
   {
     question: "Pourquoi vérifier son domaine ?",
@@ -52,7 +52,7 @@ const faq = [
   {
     question: "Comment fonctionne le score ?",
     answer:
-      "Report V2 agrège plusieurs domaines techniques. Le score tient compte de la couverture réellement observée et peut être plafonné lorsque certaines analyses sont partielles ou indisponibles.",
+      "Le rapport agrège plusieurs domaines techniques. Le score tient compte de la couverture réellement observée et peut être plafonné lorsque certaines analyses sont partielles ou indisponibles.",
   },
   {
     question: "Pourquoi certaines analyses sont-elles partielles ?",
@@ -67,7 +67,7 @@ const faq = [
   {
     question: "Comment exporter un rapport en PDF ?",
     answer:
-      "Ouvrez un rapport terminé puis utilisez le bouton d’impression. L’impression locale permet d’enregistrer un PDF, y compris pour un Public Audit non vérifié.",
+      "Ouvrez un rapport terminé puis utilisez le bouton d’impression. L’impression locale permet d’enregistrer un PDF, y compris pour un audit public non vérifié.",
   },
   {
     question: "Quand les scans sont-ils relancés ?",
@@ -77,7 +77,7 @@ const faq = [
   {
     question: "Comment supprimer un site ?",
     answer:
-      "Depuis Mes sites, ouvrez le menu « ⋯ » de la ligne du site puis choisissez « Supprimer le site ». Seuls le propriétaire et les administrateurs peuvent le faire. Après confirmation en retapant le nom du site, ses scans, findings, rapports, liens publics, alertes, réglages et observations CVE sont supprimés définitivement. Un site ne peut pas être supprimé pendant un scan actif.",
+      "Depuis Mes sites, ouvrez le menu « ⋯ » de la ligne du site puis choisissez « Supprimer le site ». Seuls le propriétaire et les administrateurs peuvent le faire. Après confirmation en retapant le nom du site, ses scans, constats, rapports, liens publics, alertes, réglages et observations CVE sont supprimés définitivement. Un site ne peut pas être supprimé pendant un scan actif.",
   },
   {
     question: "WebProbe scanne-t-il les ports ?",
@@ -86,9 +86,9 @@ const faq = [
   },
   {
     question:
-      "Pourquoi un Public Audit non vérifié ne peut-il pas être partagé ?",
+      "Pourquoi un audit public non vérifié ne peut-il pas être partagé ?",
     answer:
-      "Tant que le domaine n’est pas vérifié, le rapport reste privé dans votre espace : aucun lien public, token de partage ou envoi public n’est autorisé.",
+      "Tant que le domaine n’est pas vérifié, le rapport reste privé dans votre espace : aucun lien public, jeton de partage ou envoi public n’est autorisé.",
   },
 ] as const;
 

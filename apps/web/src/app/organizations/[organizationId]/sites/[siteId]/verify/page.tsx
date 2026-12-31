@@ -86,7 +86,7 @@ export default async function VerifySitePage({ params }: VerifySitePageProps) {
         <p className="mt-5 max-w-2xl leading-7 text-[#8793a8]">
           {state.site.verifiedAt
             ? "La preuve DNS doit être renouvelée avant les prochains scans vérifiés. Si le TXT précédent est encore publié, essayez d’abord de le revérifier. Une panne DNS temporaire ne vous demande pas de modifier le TXT."
-            : "Ajoutez le TXT demandé dans la zone DNS pour prouver le contrôle du domaine. L’audit ponctuel reste possible sans cette étape ; le monitoring et Deep demandent une preuve valide."}
+            : "Ajoutez le TXT demandé dans la zone DNS pour prouver le contrôle du domaine. L’audit ponctuel reste possible sans cette étape ; le monitoring et l’audit approfondi demandent une preuve valide."}
         </p>
       </section>
 

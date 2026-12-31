@@ -814,7 +814,7 @@ export default async function ScanPage({
           {orderedFindings.length === 0 ? (
             <div className="mt-6 border-l-2 border-[#46557a] bg-[#0d121d] p-8">
               <p className="text-white/50">
-                Aucun finding enregistré pour ce scan.
+                Aucun constat enregistré pour ce scan.
               </p>
             </div>
           ) : (
@@ -982,7 +982,7 @@ export default async function ScanPage({
             <div className="mt-10">
               <p className="text-sm text-white/45">Rétablissements</p>
               <h2 className="mt-2 text-xl font-semibold tracking-tight">
-                {comparison.resolvedFindings.length} finding
+                {comparison.resolvedFindings.length} constat
                 {comparison.resolvedFindings.length > 1 ? "s" : ""} résolu
                 {comparison.resolvedFindings.length > 1 ? "s" : ""}
               </h2>

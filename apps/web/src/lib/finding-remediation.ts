@@ -21,7 +21,7 @@ const exactRemediations: Record<string, FindingRemediation> = {
   "security-header.hsts.missing": {
     title: "Activer HSTS sur HTTPS",
     summary:
-      "HSTS force les navigateurs à réutiliser HTTPS après la première visite et réduit le risque de downgrade vers HTTP.",
+      "HSTS force les navigateurs à réutiliser HTTPS après la première visite et réduit le risque de rétrogradation vers HTTP.",
     steps: [
       "Confirmez que le domaine et les sous-domaines concernés fonctionnent tous correctement en HTTPS.",
       "Ajoutez Strict-Transport-Security avec une durée adaptée, par exemple max-age=31536000.",
@@ -45,7 +45,7 @@ const exactRemediations: Record<string, FindingRemediation> = {
   "security-header.x-frame-options.missing": {
     title: "Bloquer l’intégration non autorisée en iframe",
     summary:
-      "Empêchez un site tiers d’encapsuler la page afin de réduire le risque de clickjacking.",
+      "Empêchez un site tiers d’encapsuler la page afin de réduire le risque de détournement de clic.",
     steps: [
       "Si aucune intégration iframe n’est nécessaire, utilisez X-Frame-Options: DENY.",
       "Si l’intégration par le même site est nécessaire, utilisez SAMEORIGIN.",
@@ -236,28 +236,28 @@ function accessibilityRemediation(code: string): FindingRemediation {
     region: {
       title: "Rattacher le contenu aux zones structurelles de la page",
       summary:
-        "La règle region signale qu'une partie du contenu visible se trouve en dehors des landmarks structurants de la page. Les lecteurs d'écran utilisent ces zones pour se déplacer rapidement entre le contenu principal, la navigation, l'en-tête, le pied de page ou les contenus complémentaires.",
+        "La règle region signale qu'une partie du contenu visible se trouve en dehors des zones de repère structurantes de la page. Les lecteurs d'écran utilisent ces zones pour se déplacer rapidement entre le contenu principal, la navigation, l'en-tête, le pied de page ou les contenus complémentaires.",
       steps: [
         "Repérez les blocs signalés et identifiez leur rôle réel : contenu principal, navigation, en-tête, pied de page ou contenu complémentaire.",
         "Placez le contenu principal dans un élément <main> unique. Utilisez <nav>, <header>, <footer> et <aside> uniquement lorsque leur rôle sémantique correspond réellement au contenu.",
-        "Évitez de créer des landmarks uniquement pour satisfaire le test : la structure doit rester simple, cohérente et refléter l'organisation visuelle de la page.",
-        "Si plusieurs landmarks du même type sont nécessaires, donnez-leur un nom accessible distinct avec aria-label ou aria-labelledby.",
+        "Évitez de créer des zones de repère uniquement pour satisfaire le test : la structure doit rester simple, cohérente et refléter l'organisation visuelle de la page.",
+        "Si plusieurs zones de repère du même type sont nécessaires, donnez-leur un nom accessible distinct avec aria-label ou aria-labelledby.",
       ],
       verification:
-        "Naviguez dans la liste des landmarks avec un lecteur d'écran ou les outils d'accessibilité du navigateur, puis relancez le scan. Les contenus utiles ne doivent plus rester hors de toute zone structurelle.",
+        "Naviguez dans la liste des zones de repère avec un lecteur d'écran ou les outils d'accessibilité du navigateur, puis relancez le scan. Les contenus utiles ne doivent plus rester hors de toute zone structurelle.",
     },
     "landmark-one-main": {
       title: "Conserver une seule zone principale <main>",
       summary:
-        "Une page doit exposer un contenu principal clairement identifiable. La règle échoue lorsqu'aucun landmark main n'est disponible, ou lorsque plusieurs zones principales sont présentes en même temps.",
+        "Une page doit exposer un contenu principal clairement identifiable. La règle échoue lorsqu'aucune zone principale n'est disponible, ou lorsque plusieurs zones principales sont présentes en même temps.",
       steps: [
-        "Dans le layout global, identifiez le conteneur qui porte le contenu central propre à la page et utilisez un seul élément <main> pour ce rôle.",
-        "Supprimez les <main> imbriqués ou dupliqués dans les composants enfants. Dans une SPA, le composant de layout doit généralement porter le <main>, pas chaque sous-composant.",
+        "Dans la mise en page globale, identifiez le conteneur qui porte le contenu central propre à la page et utilisez un seul élément <main> pour ce rôle.",
+        "Supprimez les <main> imbriqués ou dupliqués dans les composants enfants. Dans une application monopage, le composant de mise en page doit généralement porter le <main>, pas chaque sous-composant.",
         "Si une zone doit rester dans le DOM mais ne représente pas le contenu principal courant, utilisez un conteneur sémantique adapté plutôt qu'un second <main>.",
         "Vérifiez également qu'aucun style responsive ne rend simultanément visibles deux variantes de <main>.",
       ],
       verification:
-        "Inspectez l'arbre d'accessibilité : un seul landmark main doit être exposé et contenir le contenu principal de la page. Relancez ensuite le scan.",
+        "Inspectez l'arbre d'accessibilité : une seule zone principale doit être exposée et contenir le contenu principal de la page. Relancez ensuite le scan.",
     },
     "color-contrast": {
       title: "Rétablir un contraste lisible entre texte et arrière-plan",
@@ -270,7 +270,7 @@ function accessibilityRemediation(code: string): FindingRemediation {
         "Centralisez la correction dans les variables CSS ou le composant source lorsqu'une même combinaison de couleurs est réutilisée sur plusieurs pages.",
       ],
       verification:
-        "Contrôlez les ratios avec les DevTools ou un outil de contraste, puis relancez le scan. Vérifiez aussi manuellement les états interactifs qui ne sont pas toujours visibles au chargement initial.",
+        "Contrôlez les ratios avec les outils de développement du navigateur ou un outil de contraste, puis relancez le scan. Vérifiez aussi manuellement les états interactifs qui ne sont pas toujours visibles au chargement initial.",
     },
     "heading-order": {
       title: "Rétablir une hiérarchie logique des titres",
@@ -283,7 +283,7 @@ function accessibilityRemediation(code: string): FindingRemediation {
         "Corrigez le composant réutilisé si la même rupture de hiérarchie apparaît sur plusieurs pages.",
       ],
       verification:
-        "Parcourez l'arbre des titres dans les DevTools ou avec un lecteur d'écran et vérifiez que la structure reste compréhensible sans regarder la mise en page. Relancez ensuite le scan.",
+        "Parcourez l'arbre des titres dans les outils de développement du navigateur ou avec un lecteur d'écran et vérifiez que la structure reste compréhensible sans regarder la mise en page. Relancez ensuite le scan.",
     },
     "image-alt": {
       title: "Fournir une alternative textuelle adaptée aux images",
@@ -307,7 +307,7 @@ function accessibilityRemediation(code: string): FindingRemediation {
         "Évitez de masquer avec aria-hidden le seul contenu qui donne son nom au bouton.",
       ],
       verification:
-        "Inspectez le nom accessible dans les DevTools ou parcourez les boutons avec un lecteur d'écran, puis relancez le scan.",
+        "Inspectez le nom accessible dans les outils de développement du navigateur ou parcourez les boutons avec un lecteur d'écran, puis relancez le scan.",
     },
     "link-name": {
       title: "Donner un libellé compréhensible à chaque lien",
@@ -355,7 +355,7 @@ function accessibilityRemediation(code: string): FindingRemediation {
         "Vérifiez aussi les champs générés par les composants de recherche, filtres, newsletter et formulaires modaux.",
       ],
       verification:
-        "Inspectez le nom accessible de chaque champ dans les DevTools ou avec un lecteur d'écran puis relancez le scan.",
+        "Inspectez le nom accessible de chaque champ dans les outils de développement du navigateur ou avec un lecteur d'écran puis relancez le scan.",
     },
     "page-has-heading-one": {
       title: "Ajouter un titre principal H1 à la page",
@@ -370,16 +370,16 @@ function accessibilityRemediation(code: string): FindingRemediation {
         "Vérifiez l'arbre des titres et assurez-vous qu'un H1 pertinent est exposé, puis relancez le scan.",
     },
     "landmark-unique": {
-      title: "Distinguer les landmarks de même type",
+      title: "Distinguer les zones de repère de même type",
       summary:
-        "Lorsque plusieurs zones de navigation ou landmarks similaires existent, chacune doit pouvoir être distinguée afin qu'un utilisateur sache vers laquelle il se déplace.",
+        "Lorsque plusieurs zones de navigation ou zones de repère similaires existent, chacune doit pouvoir être distinguée afin qu'un utilisateur sache vers laquelle il se déplace.",
       steps: [
-        "Identifiez les landmarks de même type présents simultanément sur la page.",
+        "Identifiez les zones de repère de même type présentes simultanément sur la page.",
         "Donnez-leur un nom accessible distinct via aria-label ou aria-labelledby, par exemple 'Navigation principale' et 'Navigation pied de page'.",
-        "Supprimez les landmarks redondants lorsqu'ils ne représentent pas réellement des zones fonctionnelles distinctes.",
+        "Supprimez les zones de repère redondantes lorsqu'elles ne représentent pas réellement des zones fonctionnelles distinctes.",
       ],
       verification:
-        "Parcourez la liste des landmarks avec un lecteur d'écran ou les DevTools et vérifiez que chaque zone est identifiable sans ambiguïté, puis relancez le scan.",
+        "Parcourez la liste des zones de repère avec un lecteur d'écran ou les outils de développement du navigateur et vérifiez que chaque zone est identifiable sans ambiguïté, puis relancez le scan.",
     },
   };
 
@@ -435,7 +435,7 @@ function scannerV2Remediation(code: string): FindingRemediation | null {
       summary:
         "Le scan a identifié un signal SEO déterministe sur cette page. Corrigez la balise ou la directive concernée dans le HTML généré.",
       steps: [
-        "Repérez la page et le code SEO indiqués dans le finding.",
+        "Repérez la page et le code SEO indiqués dans le constat.",
         "Corrigez la balise title, meta description, canonical, lang, H1 ou directive robots concernée.",
         "Vérifiez que la valeur finale est cohérente avec l’intention d’indexation de la page.",
       ],
@@ -448,9 +448,9 @@ function scannerV2Remediation(code: string): FindingRemediation | null {
     return {
       title: "Corriger la ressource réseau en erreur",
       summary:
-        "Une ressource first-party nécessaire au site échoue ou retourne un statut HTTP invalide pendant le chargement.",
+        "Une ressource du site lui-même échoue ou retourne un statut HTTP invalide pendant le chargement.",
       steps: [
-        "Identifiez la ressource et son type dans les preuves du finding.",
+        "Identifiez la ressource et son type dans les preuves du constat.",
         "Corrigez son URL, son routage, son déploiement ou la dépendance qui provoque l’échec.",
         "Contrôlez ensuite le chargement depuis un navigateur sans cache.",
       ],
@@ -489,7 +489,7 @@ export function getFindingRemediation(code: string): FindingRemediation | null {
         "Contrôlez aussi le refus et le retrait du consentement, et documentez les éventuelles exemptions selon les règles de la CNIL.",
       ],
       verification:
-        "Ouvrez une nouvelle session sans données, ne cliquez pas sur le bandeau et contrôlez les cookies et requêtes dans les DevTools. Répétez après un refus, puis un consentement. Relancez l'audit Deep ; les tiers bloqués et les autres traceurs demandent une vérification manuelle.",
+        "Ouvrez une nouvelle session sans données, ne cliquez pas sur le bandeau et contrôlez les cookies et requêtes dans les outils de développement du navigateur. Répétez après un refus, puis un consentement. Relancez l’audit approfondi ; les tiers bloqués et les autres traceurs demandent une vérification manuelle.",
     };
   }
   const exact = exactRemediations[code];
