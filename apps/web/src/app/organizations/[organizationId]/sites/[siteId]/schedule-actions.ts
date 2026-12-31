@@ -3,15 +3,12 @@ import { PlanLimitError } from "@agency-saas/db";
 
 import {
   OrganizationReadSchema,
+  ScanScheduleInputSchema,
   SiteReadSchema,
-  WeeklyScanScheduleInputSchema,
 } from "@agency-saas/contracts";
 import { revalidatePath } from "next/cache";
 import { requireCurrentSession } from "@/lib/current-session";
-import {
-  ScanScheduleError,
-  setWeeklyScanScheduleForSite,
-} from "@/lib/scan-schedule";
+import { ScanScheduleError, setScanScheduleForSite } from "@/lib/scan-schedule";
 import { OrganizationAccessError } from "@/lib/organization-site-service";
 import { SiteVerificationError } from "@/lib/site-verification";
 
@@ -87,9 +84,16 @@ export async function updateScanScheduleAction(
     return { ...initialScanScheduleActionState, error: "Site invalide." };
   }
 
-  const parsed = WeeklyScanScheduleInputSchema.safeParse({
+  const frequencyRaw = formData.get("frequency");
+  const dayOfMonthRaw = formData.get("dayOfMonth");
+  const parsed = ScanScheduleInputSchema.safeParse({
     enabled: formData.get("enabled") === "on",
-    dayOfWeek: Number(formData.get("dayOfWeek")),
+    frequency: typeof frequencyRaw === "string" ? frequencyRaw : "weekly",
+    dayOfWeek: Number(formData.get("dayOfWeek") ?? 1),
+    dayOfMonth:
+      typeof dayOfMonthRaw === "string" && dayOfMonthRaw
+        ? Number(dayOfMonthRaw)
+        : undefined,
     minuteOfDay: minuteOfDay(formData.get("time")),
     timeZone: formData.get("timeZone"),
   });
@@ -97,14 +101,14 @@ export async function updateScanScheduleAction(
   if (!parsed.success) {
     return {
       ...initialScanScheduleActionState,
-      error: "Vérifiez le jour, l’heure et le fuseau horaire.",
+      error: "Vérifiez la fréquence, le jour, l’heure et le fuseau horaire.",
     };
   }
 
   const session = await requireCurrentSession();
 
   try {
-    await setWeeklyScanScheduleForSite(
+    await setScanScheduleForSite(
       session.user.id,
       organizationId,
       siteId,
@@ -119,10 +123,16 @@ export async function updateScanScheduleAction(
 
   revalidatePath(`/organizations/${organizationId}/sites/${siteId}`);
 
+  const labels = {
+    daily: "quotidienne",
+    weekly: "hebdomadaire",
+    monthly: "mensuelle",
+  } as const;
+
   return {
     error: null,
     message: parsed.data.enabled
-      ? "Planification hebdomadaire enregistrée."
-      : "Planification hebdomadaire désactivée.",
+      ? `Planification ${labels[parsed.data.frequency]} enregistrée.`
+      : "Planification automatique désactivée.",
   };
 }

@@ -8,6 +8,7 @@ on:
       - "infra/backup/**"
       - "infra/systemd/**"
       - "docs/operations/**"
+      - "ops/**"
   push:
     branches: [main]
     paths:
@@ -15,6 +16,7 @@ on:
       - "infra/ops/**"
       - "infra/backup/**"
       - "infra/systemd/**"
+      - "ops/**"
 
 permissions:
   contents: read
@@ -26,3 +28,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - run: python3 -I infra/ops/install_webprobe_ops.py --check
       - run: python3 -m unittest discover -s infra/ops -p 'test_*.py' -v
+      - run: sudo apt-get update && sudo apt-get install -y shellcheck
+      - run: shellcheck -x ops/deploy.sh ops/rollback.sh ops/lib.sh ops/test-ops.sh
+      - run: shellcheck -s bash ops/env
+      - run: bash ops/test-ops.sh

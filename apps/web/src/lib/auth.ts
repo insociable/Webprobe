@@ -1,10 +1,23 @@
 import * as dbSchema from "@agency-saas/db";
 import { drizzleAdapter } from "@better-auth/drizzle-adapter";
 import { betterAuth } from "better-auth";
-import { createAuthMiddleware } from "better-auth/api";
+import { APIError, createAuthMiddleware } from "better-auth/api";
 import { emailOTP } from "better-auth/plugins";
 import { db } from "./database";
 import { deliverAuthOtpEmail } from "./auth-email-delivery";
+import {
+  AUTH_RATE_LIMIT_MESSAGE,
+  authRateLimitKey,
+  authRateLimitStorage,
+  consumeAuthRateLimit,
+  isAuthRateLimitedPath,
+  normalizeAuthEmail,
+} from "./auth-rate-limit";
+import {
+  resolveTrustedClientIp,
+  trustCloudflareConnectingIp,
+  trustedProxyAddresses,
+} from "./client-ip";
 
 function requiredEnv(name: string): string {
   const value = process.env[name]?.trim();
@@ -45,39 +58,58 @@ export const auth = betterAuth({
   },
   advanced: {
     database: { generateId: "uuid" },
+    ipAddress: {
+      ipAddressHeaders: trustCloudflareConnectingIp()
+        ? ["cf-connecting-ip"]
+        : ["x-forwarded-for", "x-real-ip"],
+      trustedProxies: trustedProxyAddresses(),
+    },
   },
   rateLimit: {
     enabled: true,
     window: 60,
     max: 60,
+    customStorage: authRateLimitStorage,
     customRules: {
-      "/email-otp/send-verification-otp": { window: 60, max: 3 },
-      "/sign-in/email-otp": { window: 300, max: 6 },
+      "/email-otp/send-verification-otp": { window: 900, max: 5 },
+      "/sign-in/email-otp": { window: 900, max: 5 },
+      "/sign-in/email": { window: 900, max: 5 },
+      "/sign-up/email": { window: 900, max: 5 },
+      "/request-password-reset": { window: 900, max: 5 },
+      "/forget-password": { window: 900, max: 5 },
+      "/email-otp/request-password-reset": { window: 900, max: 5 },
+      "/send-verification-email": { window: 900, max: 5 },
+      "/email-otp/verify-email": { window: 900, max: 5 },
     },
   },
   hooks: {
     before: createAuthMiddleware(async (ctx) => {
       if (
-        ctx.path !== "/email-otp/send-verification-otp" &&
-        ctx.path !== "/sign-in/email-otp"
+        ctx.path === "/email-otp/send-verification-otp" ||
+        ctx.path === "/sign-in/email-otp"
       ) {
+        const email = ctx.body?.email;
+        if (typeof email === "string") {
+          ctx.body.email = email.trim().toLowerCase();
+        }
+      }
+
+      if (!isAuthRateLimitedPath(ctx.path)) {
         return;
       }
 
-      const email = ctx.body?.email;
-      if (typeof email !== "string") {
-        return;
+      const headers = ctx.headers ?? ctx.request?.headers;
+      const ip =
+        (headers ? resolveTrustedClientIp(headers) : null) ?? "unknown";
+      const email = normalizeAuthEmail(ctx.body?.email);
+      const decision = await consumeAuthRateLimit(
+        authRateLimitKey(ctx.path, ip, email),
+      );
+      if (!decision.allowed) {
+        throw new APIError("TOO_MANY_REQUESTS", {
+          message: AUTH_RATE_LIMIT_MESSAGE,
+        });
       }
-
-      return {
-        context: {
-          ...ctx,
-          body: {
-            ...ctx.body,
-            email: email.trim().toLowerCase(),
-          },
-        },
-      };
     }),
   },
   databaseHooks: {

@@ -1,21 +1,24 @@
 # Exploitation de la production
 
-Ce document est le guide d'exploitation de référence de l'instance WebProbe.
+Ce document est le guide d'exploitation de référence de l'instance WebProbe
+officielle.
 
 ## Emplacement
 
-Le code servi provient d’une release sous `/srv/webprobe/releases`. Le
-répertoire `/srv/agency-saas` conserve la configuration et le stockage ; son
-HEAD ne prouve pas la version servie. Lire le répertoire de travail des deux
-services avant toute comparaison Git :
+L'application vit sous le compte `pilot` :
 
-```bash
-systemctl show agency-saas-web.service agency-saas-worker.service \
-  -p WorkingDirectory -p MainPID -p ActiveState
+```text
+/home/pilot/webprobe/
+  releases/<sha-12>/
+  current -> releases/<sha-12>
+  config/production.env
+  var/backups/db-<UTC>/
 ```
 
-Vérifier aussi le répertoire courant du processus et le SHA de cette release.
-Ne pas construire ni modifier le répertoire utilisé par les services actifs.
+Le code servi est le répertoire pointé par `current`. Ne pas construire ni
+modifier une release déjà active. Les anciens chemins `/srv/webprobe`,
+`/srv/agency-saas` et les unités `agency-saas-*.service` sont hérités d'une
+machine précédente ; ils ne décrivent plus la production actuelle.
 
 Site public :
 
@@ -23,201 +26,189 @@ Site public :
 https://webprobe.fr
 ```
 
+Chaîne d'entrée :
+
+1. Cloudflare ;
+2. `webprobe-tunnel` (`cloudflared`) vers nginx local ;
+3. `webprobe-proxy` nginx sur `127.0.0.1:3000` ;
+4. processus Web sur `127.0.0.1:3100`.
+
+Le Web n'écoute pas sur une adresse publique. nginx doit écraser
+`CF-Connecting-IP` à partir du saut local `cloudflared` et ne jamais
+transmettre une valeur fournie par un client distant.
+
 ## Services
 
-Les deux services applicatifs principaux sont :
+Unités utilisateur (`systemctl --user`) :
 
-- `agency-saas-web.service` : application Next.js ;
-- `agency-saas-worker.service` : worker de scans et traitements asynchrones.
-
-Les unités de référence sont versionnées dans `infra/systemd/`.
-
-## Déploiement
-
-Procédure générale :
-
-1. identifier la release effectivement servie et vérifier que son arbre Git est propre ;
-2. récupérer les références distantes et identifier le SHA exact de `origin/main` ;
-3. comparer le SHA actuel et le candidat ;
-4. examiner les migrations nouvelles avant toute exécution ;
-5. installer les dépendances uniquement si le lockfile ou les manifests l'exigent ;
-6. construire le candidat dans une nouvelle release, séparée de la release active ;
-7. appliquer les migrations nécessaires dans leur ordre versionné ;
-8. redémarrer uniquement les services concernés ;
-9. vérifier les journaux ;
-10. vérifier santé et disponibilité ;
-11. effectuer les tests de bon fonctionnement adaptés à la modification.
-
-Exemple de contrôles Git non destructifs :
+- `webprobe-db` : PostgreSQL ;
+- `webprobe-queue` : Valkey ;
+- `webprobe-web` : application Next.js (`127.0.0.1:3100`) ;
+- `webprobe-worker` : worker de scans ;
+- `webprobe-proxy` : nginx (`127.0.0.1:3000`) ;
+- `webprobe-tunnel` : `cloudflared`.
 
 ```bash
-cd /chemin/du/checkout-de-preparation
-git fetch --prune origin
-git status --short --branch
-git rev-parse HEAD
-git rev-parse origin/main
-git log --oneline --decorate -10
+systemctl --user status webprobe-db webprobe-queue webprobe-web webprobe-worker webprobe-proxy webprobe-tunnel
 ```
 
-Ne jamais utiliser `reset --hard`, supprimer des données ou modifier une migration existante pour forcer un déploiement.
+Les unités historiques `agency-saas-web.service` et
+`agency-saas-worker.service` restent versionnées dans `infra/systemd/` à titre
+legacy.
 
-## Construction
+## Déploiement versionné
 
-La construction globale du dépôt est :
+Les scripts `ops/deploy.sh` et `ops/rollback.sh` refusent root, acceptent
+`--dry-run` et chargent l'environnement avec `. ops/env`. Ce fichier source
+`/home/pilot/webprobe/config/production.env` sans jamais l'afficher.
 
 ```bash
+cd /chemin/du/checkout
+ops/deploy.sh --dry-run
+ops/deploy.sh
+```
+
+Étapes réelles :
+
+1. identifier le SHA Git et créer `releases/<12 caractères>` ;
+2. `pnpm install --frozen-lockfile && pnpm build` dans la nouvelle release ;
+3. sauvegarder PostgreSQL dans `var/backups/db-<UTC>` (dump custom, fichier
+   `revision`, manifeste SHA-256) ;
+4. `pnpm --filter @agency-saas/db db:migrate` ;
+5. bascule atomique `ln -sfn … current.tmp && mv -Tf current.tmp current` ;
+6. redémarrer uniquement `webprobe-web` et `webprobe-worker` ;
+7. smoke tests sur `http://127.0.0.1:3000` : `/`, `/sign-in`,
+   `/etat-du-service`, `/robot`, `/api/health/ready` ;
+8. si un smoke échoue, rétablir le symlink précédent et redémarrer Web +
+   worker ;
+9. conserver les `WEBPROBE_RELEASE_KEEP` dernières releases (défaut 5).
+
+Les scripts ne modifient jamais `WEBPROBE_LEGAL_PAGES_ENABLED` ni
+`WEBPROBE_HSTS_MAX_AGE`.
+
+Ne jamais utiliser `reset --hard`, supprimer des données ou modifier une
+migration existante pour forcer un déploiement.
+
+## Retour arrière applicatif
+
+```bash
+ops/rollback.sh --dry-run
+ops/rollback.sh
+ops/rollback.sh 0123456789ab
+```
+
+Sans argument, le script choisit la release précédente encore présente. Un
+retour arrière Git ne inverse pas le schéma PostgreSQL : vérifier que les
+migrations déjà appliquées restent compatibles avec l'ancienne version.
+
+## Construction manuelle
+
+Si un script n'est pas utilisé, construire dans une nouvelle release, jamais
+dans `current` :
+
+```bash
+pnpm install --frozen-lockfile
 pnpm build
+pnpm --filter @agency-saas/db db:migrate
+systemctl --user restart webprobe-web webprobe-worker
 ```
-
-Pour cibler le worker :
-
-```bash
-pnpm exec turbo build --filter=@agency-saas/worker
-```
-
-Les commandes doivent être exécutées avec l'utilisateur propriétaire du dépôt et avec un environnement HOME cohérent.
 
 ## Migrations
 
 Les migrations PostgreSQL sont versionnées dans `packages/db/migrations`.
+Toujours lire les nouvelles migrations avant exécution. Les manipulations
+destructives improvisées en production sont interdites.
 
-Commande du package :
-
-```bash
-pnpm --filter @agency-saas/db db:migrate
-```
-
-Toujours lire les nouvelles migrations avant exécution, en particulier lorsqu'elles imposent une contrainte ou peuvent refuser certaines données existantes.
-
-Les manipulations destructives improvisées en production sont interdites.
-
-## Redémarrage
-
-Après une construction compatible :
-
-```bash
-systemctl restart agency-saas-web.service
-systemctl restart agency-saas-worker.service
-systemctl is-active agency-saas-web.service
-systemctl is-active agency-saas-worker.service
-```
-
-Ne redémarrer que le service nécessaire lorsque la modification le permet.
+La migration `0030_scan_frequency` est additive : fréquence `daily` /
+`weekly` / `monthly` et fonctions `next_daily_scan_run`,
+`next_monthly_scan_run`, `next_scan_run`. Les plannings existants restent
+hebdomadaires.
 
 ## Santé et disponibilité
 
 Endpoints :
 
 - `/api/health/live` : disponibilité du processus Web ;
-- `/api/health/ready` : état des dépendances requises ;
-- `https://webprobe.fr/api/health/ready` : état de disponibilité public de l'instance officielle.
-
-Exemple :
+- `/api/health/ready` : état des dépendances requises.
 
 ```bash
+curl -fsS http://127.0.0.1:3000/api/health/ready
 curl -fsS https://webprobe.fr/api/health/ready
 ```
 
-L'état de disponibilité vérifie notamment PostgreSQL, Valkey, le signal de vie du worker, la file et Chromium.
-
 ## Logs
 
-Commandes utiles :
-
 ```bash
-journalctl -u agency-saas-web.service -n 200 --no-pager
-journalctl -u agency-saas-worker.service -n 200 --no-pager
-journalctl -u agency-saas-web.service -f
-journalctl -u agency-saas-worker.service -f
+journalctl --user -u webprobe-web -n 200 --no-pager
+journalctl --user -u webprobe-worker -n 200 --no-pager
+journalctl --user -u webprobe-web -f
 ```
 
 Ne pas copier de secrets dans une issue, un rapport ou un terminal partagé.
 
+## Adresse cliente et limitation de connexion
+
+Activer `WEBPROBE_TRUST_CF_CONNECTING_IP=1` uniquement sur cette chaîne
+locale. L'application ne fait alors confiance à `CF-Connecting-IP` que si
+nginx l'a réécrit. `WEBPROBE_TRUSTED_PROXY_IPS` liste les proxys de
+confiance, défaut `127.0.0.1,::1`.
+
+Better Auth limite la connexion, l'inscription, la réinitialisation et la
+vérification d'e-mail. Les tentatives de connexion sont aussi bornées par
+IP + e-mail (5 / 15 min) via Valkey. Si Valkey est indisponible, le
+compteur bascule en mémoire du processus et un journal d'erreur est émis :
+un échec fermé bloquerait toutes les connexions, y compris celles de
+l'exploitant.
+
 ## PostgreSQL
 
-PostgreSQL est la source de vérité métier.
-
-Avant toute opération de schéma :
+PostgreSQL est la source de vérité métier. Avant toute opération de schéma :
 
 - connaître le SHA applicatif ;
 - connaître la dernière migration appliquée ;
 - lire les migrations candidates ;
-- disposer d'une stratégie de sauvegarde et de restauration adaptée ;
-- ne pas supprimer ou modifier des données pour contourner une erreur sans décision explicite.
+- disposer de la sauvegarde `var/backups/db-<UTC>` du déploiement.
 
 ## Valkey et BullMQ
 
-Valkey fournit l'infrastructure Redis utilisée par BullMQ et certains états opérationnels éphémères.
-
-BullMQ orchestre notamment les tâches de scan. L'état persistant du scan reste dans PostgreSQL et doit être relu avant les décisions sensibles.
+Valkey fournit Redis pour BullMQ, la santé du worker et les compteurs de
+limitation d'authentification.
 
 ## Chromium
 
-Chromium s'exécute dans le worker avec Playwright.
-
-L'exploitation doit conserver :
-
-- le sandbox Chromium ;
-- l'exécution sous l'utilisateur non privilégié ;
-- les restrictions réseau applicatives ;
-- les limites systemd de mémoire, tâches et fichiers ;
-- la version de navigateur compatible avec la version Playwright du dépôt.
+Chromium s'exécute dans le worker avec Playwright, sandbox active, sous le
+compte non privilégié.
 
 ## Nettoyage après suppression de site
 
-Le worker reprend l’effacement des captures via un journal durable. La migration
-0022 doit précéder le nouveau code. Les reprises, les compteurs d’exploitation
-et la compatibilité de retour arrière sont détaillés dans
+Le worker reprend l’effacement des captures via un journal durable. Voir
 [`artifact-cleanup.md`](./artifact-cleanup.md).
-
-## Retour arrière applicatif
-
-Un retour arrière sûr repose sur un SHA précédemment connu comme fonctionnel.
-
-Avant retour arrière :
-
-1. identifier le SHA actuellement déployé ;
-2. identifier le SHA cible ;
-3. comparer les migrations entre les deux ;
-4. vérifier que le schéma de base est compatible avec l'ancienne version ;
-5. reconstruire la version cible ;
-6. redémarrer les services concernés ;
-7. vérifier l'état de disponibilité et les tests de bon fonctionnement.
-
-Un retour arrière Git ne doit pas être confondu avec un retour arrière de base de données.
 
 ## Sauvegardes et restauration
 
-WebProbe fournit désormais un mécanisme d'exploitation versionné pour sauvegarder PostgreSQL et `SCAN_ARTIFACTS_DIR` :
-
-- archive quotidienne chiffrée avec `age` ;
-- rétention locale configurable, 14 jours par défaut ;
-- manifeste SHA-256 ;
-- test hebdomadaire de restauration dans une base PostgreSQL temporaire ;
-- extraction de contrôle des artefacts sans modifier la production.
-
-Les scripts et unités systemd sont documentés dans [`backups.md`](./backups.md).
-
-La copie locale chiffrée ne couvre toutefois pas la perte complète du disque ou de la VM. Les archives `*.tar.age` doivent donc être répliquées vers un stockage hors hôte ; la clé privée de déchiffrement doit être conservée séparément.
-
-La restauration doit conserver la cohérence entre les métadonnées `scan_artifacts` en base et les fichiers correspondants.
+Les archives chiffrées quotidiennes restent décrites dans
+[`backups.md`](./backups.md). Le déploiement ajoute une sauvegarde locale
+non chiffrée du dump custom avant migration, réservée au compte `pilot`.
+Répliquer hors hôte selon la même exigence que les archives `age`.
 
 ## Fichiers d'environnement
-
-La production charge actuellement sa configuration depuis :
 
 ```text
 /home/pilot/webprobe/config/production.env
 ```
 
-Le fichier reste hors Git et doit conserver des permissions restrictives.
+Le fichier reste hors Git, permissions restrictives. Ne jamais l'afficher.
 
-Variables ajoutées pour la surveillance de disponibilité et la vérification DNS :
+Variables utiles :
 
-- `WEBPROBE_SECRET_ENCRYPTION_KEY` : clé d’au moins 32 caractères, distincte de `BETTER_AUTH_SECRET`, pour chiffrer les URL de webhook ;
-- `WEBPROBE_UPTIME_MIN_INTERVAL_MINUTES` : plancher technique global (1, 5, 15 ou 60), indépendant des offres ;
-- `WEBPROBE_DNS_VERIFY_RESOLVERS` : liste d’IP séparées par des virgules. Défaut `1.1.1.1,1.0.0.1,8.8.8.8,9.9.9.9`.
+- `WEBPROBE_SECRET_ENCRYPTION_KEY`
+- `WEBPROBE_UPTIME_MIN_INTERVAL_MINUTES`
+- `WEBPROBE_DNS_VERIFY_RESOLVERS`
+- `WEBPROBE_TRUST_CF_CONNECTING_IP=1` en production derrière Cloudflare
+- `WEBPROBE_TRUSTED_PROXY_IPS` (défaut `127.0.0.1,::1`)
+- `WEBPROBE_RELEASE_KEEP` (défaut `5`)
+- `WEBPROBE_ROOT` (défaut `/home/pilot/webprobe`)
 
-La vérification TXT de propriété interroge ces résolveurs publics. Le worker et le Web doivent pouvoir émettre du DNS sortant en UDP/TCP 53 vers ces adresses. Le résolveur système n’est utilisé que si tous les résolveurs publics sont en erreur (pas en cas de NXDOMAIN).
-
-Les anciennes copies locales de `.env.*` ne doivent jamais être committées ni affichées dans les logs. Leur suppression nécessite de vérifier qu'elles ne sont plus utiles au retour arrière opérationnel.
+`WEBPROBE_LEGAL_PAGES_ENABLED` reste désactivé tant que l'identité de
+l'éditeur n'est pas complète. Ne pas le modifier depuis les scripts de
+déploiement.

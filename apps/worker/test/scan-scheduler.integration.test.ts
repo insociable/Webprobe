@@ -15,6 +15,7 @@ import {
   claimDueScheduledScans,
   initializeMissingScheduleCursors,
   recoverOrphanedRunningScans,
+  clampScanSchedulesToPlans,
 } from "../src/scan-scheduler.js";
 
 const describeDatabase =
@@ -899,5 +900,53 @@ describeDatabase("scheduled scan coordinator persistence", () => {
     expect(new Date(String(autumn[0]?.next_run)).toISOString()).toBe(
       "2026-10-25T01:30:00.000Z",
     );
+  });
+
+  it("computes daily and monthly next runs from the calendar, without drift", async () => {
+    const { client } = getDatabase();
+    const daily = await client.unsafe<{ next_run: Date }[]>(
+      "select public.next_daily_scan_run(540, 'Europe/Paris', '2026-09-22T08:00:00Z'::timestamptz) as next_run",
+    );
+    const monthly = await client.unsafe<{ next_run: Date }[]>(
+      "select public.next_monthly_scan_run(31, 540, 'Europe/Paris', '2026-02-01T08:00:00Z'::timestamptz) as next_run",
+    );
+    const monthlyAfter = await client.unsafe<{ next_run: Date }[]>(
+      "select public.next_monthly_scan_run(31, 540, 'Europe/Paris', '2026-02-28T10:00:00Z'::timestamptz) as next_run",
+    );
+
+    expect(new Date(String(daily[0]?.next_run)).toISOString()).toBe(
+      "2026-09-23T07:00:00.000Z",
+    );
+    expect(new Date(String(monthly[0]?.next_run)).toISOString()).toBe(
+      "2026-02-28T08:00:00.000Z",
+    );
+    expect(new Date(String(monthlyAfter[0]?.next_run)).toISOString()).toBe(
+      "2026-03-31T07:00:00.000Z",
+    );
+  });
+
+  it("clamps a daily schedule to weekly after a free downgrade", async () => {
+    const { db } = getDatabase();
+    const now = new Date("2026-09-22T08:00:00Z");
+    const fixture = await createFixture({
+      nextRunAt: new Date("2026-09-23T07:00:00Z"),
+    });
+    vi.stubEnv("WEBPROBE_HOSTED_PLANS", "1");
+    try {
+      await db
+        .update(scanSchedules)
+        .set({ frequency: "daily" })
+        .where(eq(scanSchedules.id, fixture.scheduleId));
+      expect(await clampScanSchedulesToPlans(now)).toBeGreaterThan(0);
+      const [row] = await db
+        .select()
+        .from(scanSchedules)
+        .where(eq(scanSchedules.id, fixture.scheduleId));
+      expect(row?.frequency).toBe("weekly");
+      expect(row?.nextRunAt?.getTime()).toBeGreaterThan(now.getTime());
+    } finally {
+      vi.unstubAllEnvs();
+      await deleteFixture(fixture.organizationId);
+    }
   });
 });

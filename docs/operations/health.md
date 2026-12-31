@@ -39,8 +39,7 @@ Pour la production :
 
 ```bash
 curl -fsS https://webprobe.fr/api/health/ready
-systemctl is-active agency-saas-web.service
-systemctl is-active agency-saas-worker.service
+systemctl --user is-active webprobe-web webprobe-worker
 ```
 
 Les métriques détaillées ne doivent pas être exposées publiquement sans besoin explicite.

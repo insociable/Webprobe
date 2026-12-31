@@ -7,7 +7,7 @@ import { SiteVulnerabilityOverview } from "@/components/site-vulnerability-overv
 import { requireCurrentSession } from "@/lib/current-session";
 import { getSiteScanHistory } from "@/lib/scan-history";
 import { OrganizationAccessError } from "@/lib/organization-site-service";
-import { getWeeklyScanScheduleForSite } from "@/lib/scan-schedule";
+import { getScanScheduleForSite } from "@/lib/scan-schedule";
 import { getMonitoringState } from "@/lib/monitoring-state";
 import { hasCurrentSiteOwnershipProof } from "@agency-saas/security";
 import { getSiteVulnerabilityOverview } from "@/lib/vulnerability-intelligence";
@@ -72,7 +72,7 @@ async function loadSiteSchedule(
   siteId: string,
 ) {
   try {
-    return await getWeeklyScanScheduleForSite(userId, organizationId, siteId);
+    return await getScanScheduleForSite(userId, organizationId, siteId);
   } catch (error) {
     if (error instanceof OrganizationAccessError) {
       notFound();
@@ -559,11 +559,20 @@ export default async function SitePage({
             siteId={siteId}
             canManage={canManage}
             siteActive={ownershipCurrent}
+            allowedFrequencies={
+              scheduleState?.allowedFrequencies ?? ["weekly", "monthly"]
+            }
             schedule={
               scheduleState?.schedule
                 ? {
                     enabled: scheduleState.schedule.enabled,
+                    frequency:
+                      scheduleState.schedule.frequency === "daily" ||
+                      scheduleState.schedule.frequency === "monthly"
+                        ? scheduleState.schedule.frequency
+                        : "weekly",
                     dayOfWeek: scheduleState.schedule.dayOfWeek,
+                    dayOfMonth: scheduleState.schedule.dayOfMonth,
                     minuteOfDay: scheduleState.schedule.minuteOfDay,
                     timeZone: scheduleState.schedule.timeZone,
                     nextRunAt:

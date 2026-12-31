@@ -43,12 +43,16 @@ export function SignInClient({
         email: normalizedEmail,
         type: "sign-in",
       })
-      .catch(() => ({ error: true }));
+      .catch(() => ({ error: { status: 0 } }));
     setPending(false);
 
     if (error) {
       setMessageKind("error");
-      setMessage("Impossible d’envoyer le code pour le moment.");
+      setMessage(
+        error.status === 429
+          ? "Trop de tentatives. Réessayez dans quelques minutes."
+          : "Impossible d’envoyer le code pour le moment.",
+      );
       return;
     }
 
@@ -68,13 +72,17 @@ export function SignInClient({
         email: normalizedEmail,
         otp: otp.trim(),
       })
-      .catch(() => ({ error: true }));
+      .catch(() => ({ error: { status: 0 } }));
 
     setPending(false);
 
     if (error) {
       setMessageKind("error");
-      setMessage("Code invalide ou expiré.");
+      setMessage(
+        error.status === 429
+          ? "Trop de tentatives. Réessayez dans quelques minutes."
+          : "Code invalide ou expiré.",
+      );
       return;
     }
 
