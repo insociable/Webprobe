@@ -57,7 +57,7 @@ async function resolveTxtBounded(
       new Promise<never>((_, reject) => {
         timer = setTimeout(() => {
           reject(Object.assign(new Error("DNS timeout"), { code: "ETIMEOUT" }));
-        }, 5_000);
+        }, 7_000);
         timer.unref();
       }),
       new Promise<never>((_, reject) => {

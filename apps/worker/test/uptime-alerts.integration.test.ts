@@ -5,16 +5,32 @@ import {
   notificationChannels,
   organizations,
   sites,
+  uptimeMonitors,
 } from "@agency-saas/db";
+import { enqueueScanScoreDropAlert } from "../src/uptime-alerts.js";
 import { eq } from "drizzle-orm";
 import { closeDatabase, getDatabase } from "../src/database.js";
-import { enqueueAlertDeliveries } from "../src/uptime-alerts.js";
+import {
+  alertEmailEnvelope,
+  enqueueAlertDeliveries,
+} from "../src/uptime-alerts.js";
 
 const describeDatabase =
   process.env.RUN_DB_INTEGRATION === "1" ? describe : describe.skip;
 
 afterAll(async () => {
   await closeDatabase();
+});
+
+describe("alert email envelope", () => {
+  it("does not deliver a copy to SMTP_FROM", () => {
+    const envelope = alertEmailEnvelope("no-reply@webprobe.local", [
+      "ops@example.com",
+    ]);
+    expect(envelope.to).toBe("undisclosed-recipients:;");
+    expect(envelope.to).not.toBe(envelope.from);
+    expect(envelope.bcc).toEqual(["ops@example.com"]);
+  });
 });
 
 describeDatabase("alert dedupe and cooldown", () => {
@@ -100,6 +116,24 @@ describeDatabase("alert dedupe and cooldown", () => {
         .from(alertDeliveries)
         .where(eq(alertDeliveries.channelId, channelId));
       expect(rows.length).toBeGreaterThanOrEqual(2);
+
+      await db.insert(uptimeMonitors).values({
+        organizationId,
+        siteId,
+        mutedUntil: new Date(Date.now() + 60 * 60_000),
+      });
+      await enqueueScanScoreDropAlert({
+        organizationId,
+        siteId,
+        scanId: randomUUID(),
+        previousFindingCount: 1,
+        currentFindingCount: 4,
+      });
+      const afterMute = await db
+        .select({ id: alertDeliveries.id })
+        .from(alertDeliveries)
+        .where(eq(alertDeliveries.eventKind, "scan-score-drop"));
+      expect(afterMute).toHaveLength(0);
     } finally {
       await db
         .delete(organizations)

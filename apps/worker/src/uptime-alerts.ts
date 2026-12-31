@@ -7,10 +7,12 @@ import {
   memberships,
   notificationChannels,
   sites,
+  uptimeMonitors,
   users,
 } from "@agency-saas/db";
 import { decryptSecret, getSecretEncryptionKey } from "@agency-saas/security";
 import { and, asc, eq, isNotNull, lte, or, sql } from "drizzle-orm";
+import { isAlertSuppressed } from "./uptime-incident.js";
 import type { Logger } from "pino";
 import { getDatabase } from "./database.js";
 import { getSmtpTransporter } from "./smtp.js";
@@ -136,6 +138,14 @@ function safeErrorCode(error: unknown): string {
   return "alert-send-failed";
 }
 
+export function alertEmailEnvelope(from: string, recipients: string[]) {
+  return {
+    from,
+    to: "undisclosed-recipients:;",
+    bcc: recipients,
+  };
+}
+
 async function sendEmailAlert(
   channel: typeof notificationChannels.$inferSelect,
   payload: AlertPayload,
@@ -163,9 +173,10 @@ async function sendEmailAlert(
   }
   const from = process.env.SMTP_FROM ?? "no-reply@agency-monitor.local";
   await getSmtpTransporter().sendMail({
-    from,
-    to: from,
-    bcc: allowed.map((row) => row.email),
+    ...alertEmailEnvelope(
+      from,
+      allowed.map((row) => row.email),
+    ),
     subject: `[WebProbe] ${payload.summary}`,
     text: [
       payload.summary,
@@ -426,6 +437,20 @@ export async function enqueueScanScoreDropAlert(input: {
     )
     .limit(1);
   if (!site) return;
+  const [monitor] = await db
+    .select({
+      mutedUntil: uptimeMonitors.mutedUntil,
+      maintenanceUntil: uptimeMonitors.maintenanceUntil,
+    })
+    .from(uptimeMonitors)
+    .where(eq(uptimeMonitors.siteId, input.siteId))
+    .limit(1);
+  if (
+    monitor &&
+    isAlertSuppressed(new Date(), monitor.mutedUntil, monitor.maintenanceUntil)
+  ) {
+    return;
+  }
   await enqueueAlertDeliveries({
     organizationId: input.organizationId,
     siteId: input.siteId,

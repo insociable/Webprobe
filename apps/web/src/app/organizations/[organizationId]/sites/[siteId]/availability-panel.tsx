@@ -1,7 +1,10 @@
 "use client";
 
 import { useActionState } from "react";
-import { formatUtcToDatetimeLocal } from "@/lib/datetime-local";
+import {
+  formatUtcToDatetimeLocal,
+  timezoneOffsetForDatetimeLocal,
+} from "@/lib/datetime-local";
 import { UptimeSparkline } from "@/components/uptime-sparkline";
 import {
   updateAvailabilityAction,
@@ -67,8 +70,20 @@ export function AvailabilityPanel(props: AvailabilityPanelProps) {
   );
   const [state, formAction, pending] = useActionState(action, initialState);
   const extra = props.monitor?.extraUrls ?? [];
+  const mutedDefault = formatUtcToDatetimeLocal(
+    props.monitor?.mutedUntil ?? null,
+    typeof window === "undefined" ? 0 : new Date().getTimezoneOffset(),
+  );
+  const maintenanceDefault = formatUtcToDatetimeLocal(
+    props.monitor?.maintenanceUntil ?? null,
+    typeof window === "undefined" ? 0 : new Date().getTimezoneOffset(),
+  );
   const offsetMinutes =
-    typeof window === "undefined" ? 0 : new Date().getTimezoneOffset();
+    typeof window === "undefined"
+      ? 0
+      : timezoneOffsetForDatetimeLocal(
+          mutedDefault || maintenanceDefault || "",
+        );
 
   return (
     <section
@@ -212,10 +227,20 @@ export function AvailabilityPanel(props: AvailabilityPanelProps) {
                 <input
                   type="datetime-local"
                   name="mutedUntil"
-                  defaultValue={formatUtcToDatetimeLocal(
-                    props.monitor?.mutedUntil ?? null,
-                    offsetMinutes,
-                  )}
+                  defaultValue={mutedDefault}
+                  onChange={(event) => {
+                    const form = event.currentTarget.form;
+                    const offset = form?.elements.namedItem(
+                      "timezoneOffsetMinutes",
+                    );
+                    if (offset instanceof HTMLInputElement) {
+                      offset.value = String(
+                        timezoneOffsetForDatetimeLocal(
+                          event.currentTarget.value,
+                        ),
+                      );
+                    }
+                  }}
                   className="rounded-md border border-[#303a50] bg-[#0d121d] px-3 py-2"
                 />
               </label>
@@ -224,10 +249,20 @@ export function AvailabilityPanel(props: AvailabilityPanelProps) {
                 <input
                   type="datetime-local"
                   name="maintenanceUntil"
-                  defaultValue={formatUtcToDatetimeLocal(
-                    props.monitor?.maintenanceUntil ?? null,
-                    offsetMinutes,
-                  )}
+                  defaultValue={maintenanceDefault}
+                  onChange={(event) => {
+                    const form = event.currentTarget.form;
+                    const offset = form?.elements.namedItem(
+                      "timezoneOffsetMinutes",
+                    );
+                    if (offset instanceof HTMLInputElement) {
+                      offset.value = String(
+                        timezoneOffsetForDatetimeLocal(
+                          event.currentTarget.value,
+                        ),
+                      );
+                    }
+                  }}
                   className="rounded-md border border-[#303a50] bg-[#0d121d] px-3 py-2"
                 />
               </label>

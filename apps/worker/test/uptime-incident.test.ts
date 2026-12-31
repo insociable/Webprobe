@@ -89,6 +89,17 @@ describe("uptime scheduling helpers", () => {
     );
   });
 
+  it("does not accumulate jitter across cycles", async () => {
+    const { nominalNextUptimeCheckAt } = await import(
+      "../src/uptime-incident.js"
+    );
+    let scheduled = new Date("2026-12-31T12:00:00.000Z");
+    for (let cycle = 0; cycle < 10; cycle += 1) {
+      scheduled = nominalNextUptimeCheckAt(scheduled, 1, scheduled);
+    }
+    expect(scheduled.toISOString()).toBe("2026-12-31T12:10:00.000Z");
+  });
+
   it("suppresses alerts during mute or maintenance windows", () => {
     const now = new Date("2026-12-31T12:00:00.000Z");
     expect(

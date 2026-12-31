@@ -84,7 +84,7 @@ export async function resolveTxtBounded(
       if (timer) clearTimeout(timer);
     }
   }
-  return resolveTxtWithPublicResolvers(name, { timeoutMs: DNS_TIMEOUT_MS });
+  return resolveTxtWithPublicResolvers(name, { timeoutMs: 3_000 });
 }
 
 function hasCompleteOwnershipProof(site: OwnershipProofRow): boolean {

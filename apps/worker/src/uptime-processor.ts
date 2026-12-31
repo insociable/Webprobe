@@ -1,6 +1,7 @@
 import { UPTIME_TLS_ALERT_DAYS, type UptimeJob } from "@agency-saas/contracts";
 import {
   planFor,
+  siteIncluded,
   sites,
   uptimeChecks,
   uptimeDailyStats,
@@ -135,6 +136,17 @@ export async function processUptimeJob(
   if (!hasCurrentSiteOwnershipProof(row.site, now)) {
     return { skipped: true, ok: null };
   }
+  const planForSite = await planFor(db, row.monitor.organizationId, now);
+  if (
+    !(await siteIncluded(
+      db,
+      row.monitor.organizationId,
+      row.monitor.siteId,
+      planForSite,
+    ))
+  ) {
+    return { skipped: true, ok: null };
+  }
 
   const existing = await db
     .select({ id: uptimeChecks.id })
@@ -151,7 +163,7 @@ export async function processUptimeJob(
     return { skipped: true, ok: null };
   }
 
-  const plan = await planFor(db, row.monitor.organizationId, now);
+  const plan = planForSite;
   const extraUrls = row.monitor.extraUrls.slice(
     0,
     uptimePlanLimits(plan).maxExtraUrls,
@@ -171,8 +183,7 @@ export async function processUptimeJob(
     url: row.site.canonicalUrl,
     scheduledFor,
     isRecheck: false,
-    result:
-      primary.ok && !aggregateOk ? results.find((item) => !item.ok)! : primary,
+    result: primary,
     now,
   });
   if (!wrote && !row.monitor.awaitingRecheck) {

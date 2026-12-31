@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   formatUtcToDatetimeLocal,
   parseDatetimeLocalToUtc,
+  timezoneOffsetForDatetimeLocal,
 } from "../datetime-local";
 
 describe("datetime-local timezone conversion", () => {
@@ -14,6 +15,9 @@ describe("datetime-local timezone conversion", () => {
     );
     expect(formatUtcToDatetimeLocal("2026-12-31T13:30:00.000Z", -60)).toBe(
       "2026-12-31T14:30",
+    );
+    expect(typeof timezoneOffsetForDatetimeLocal("2026-07-01T12:00")).toBe(
+      "number",
     );
   });
 });

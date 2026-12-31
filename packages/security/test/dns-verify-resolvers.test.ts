@@ -52,6 +52,24 @@ describe("public DNS verification resolvers", () => {
     expect(records).toEqual([["from-system"]]);
   });
 
+  it("falls back after public timeouts within the overall budget", async () => {
+    const started = Date.now();
+    const records = await resolveTxtWithPublicResolvers(
+      "_agency-monitor.example",
+      {
+        servers: ["1.1.1.1"],
+        timeoutMs: 30,
+        queryServer: async () => {
+          await new Promise((resolve) => setTimeout(resolve, 80));
+          throw Object.assign(new Error("timeout"), { code: "ETIMEOUT" });
+        },
+        systemLookup: async () => [["from-fallback"]],
+      },
+    );
+    expect(records).toEqual([["from-fallback"]]);
+    expect(Date.now() - started).toBeLessThan(1_000);
+  });
+
   it("does not fall back on NXDOMAIN", async () => {
     await expect(
       resolveTxtWithPublicResolvers("_agency-monitor.example", {

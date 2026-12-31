@@ -13,7 +13,9 @@ import { vi } from "vitest";
 import { db } from "../database";
 import {
   createNotificationChannel,
+  enqueueChannelTest,
   listNotificationChannels,
+  NotificationChannelError,
 } from "../notification-channels";
 import { OrganizationAccessError } from "../organization-site-service";
 import { getSiteAvailability, updateSiteAvailability } from "../uptime-monitor";
@@ -120,6 +122,10 @@ describeDatabase("uptime and channel authorization", () => {
         alertScanScoreDrop: false,
       });
       expect(created.channel?.id).toBeTruthy();
+      await enqueueChannelTest(ownerId, organizationId, created.channel!.id);
+      await expect(
+        enqueueChannelTest(ownerId, organizationId, created.channel!.id),
+      ).rejects.toBeInstanceOf(NotificationChannelError);
 
       const listed = await listNotificationChannels(memberId, organizationId);
       expect(listed.channels).toHaveLength(1);

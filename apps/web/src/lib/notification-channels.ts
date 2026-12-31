@@ -17,7 +17,7 @@ import {
   isOfficialSlackWebhookUrl,
   maskSecretHint,
 } from "@agency-saas/security";
-import { and, asc, eq, gte, inArray } from "drizzle-orm";
+import { and, asc, eq, inArray } from "drizzle-orm";
 import { db } from "./database";
 import {
   canManageOrganization,
@@ -253,38 +253,31 @@ export async function enqueueChannelTest(
     throw new NotificationChannelError("Channel not found", "not-found");
   }
 
-  const recent = await db
-    .select({ id: alertDeliveries.id })
-    .from(alertDeliveries)
-    .where(
-      and(
-        eq(alertDeliveries.channelId, channelId),
-        eq(alertDeliveries.eventKind, "test"),
-        gte(alertDeliveries.createdAt, new Date(Date.now() - 60_000)),
-      ),
-    )
-    .limit(1);
-  if (recent.length > 0) {
+  const minuteBucket = Math.floor(Date.now() / 60_000);
+  const inserted = await db
+    .insert(alertDeliveries)
+    .values({
+      organizationId,
+      siteId: null,
+      channelId,
+      eventKind: "test",
+      dedupeKey: `test:${channelId}:${minuteBucket}`,
+      payload: {
+        event: "test",
+        occurredAt: new Date().toISOString(),
+        organizationId,
+        siteId: null,
+        siteName: null,
+        siteUrl: null,
+        summary: "Notification de test WebProbe.",
+      },
+    })
+    .onConflictDoNothing()
+    .returning({ id: alertDeliveries.id });
+  if (inserted.length !== 1) {
     throw new NotificationChannelError(
       "Test already sent recently",
       "rate-limit",
     );
   }
-
-  await db.insert(alertDeliveries).values({
-    organizationId,
-    siteId: null,
-    channelId,
-    eventKind: "test",
-    dedupeKey: `test:${channelId}:${Date.now()}`,
-    payload: {
-      event: "test",
-      occurredAt: new Date().toISOString(),
-      organizationId,
-      siteId: null,
-      siteName: null,
-      siteUrl: null,
-      summary: "Notification de test WebProbe.",
-    },
-  });
 }

@@ -6,6 +6,7 @@ import {
   timingSafeEqual,
 } from "node:crypto";
 import { lookup as dnsLookup, Resolver } from "node:dns/promises";
+import { isIP } from "node:net";
 import ipaddr from "ipaddr.js";
 
 export class UnsafeTargetError extends Error {
@@ -572,7 +573,7 @@ export function parseDnsVerifyResolvers(
     .filter(Boolean);
   if (servers.length === 0) return [...DEFAULT_DNS_VERIFY_RESOLVERS];
   for (const server of servers) {
-    if (!ipaddr.isValid(server)) {
+    if (isIP(server) === 0) {
       throw new Error(
         "WEBPROBE_DNS_VERIFY_RESOLVERS must be a comma-separated list of IP addresses",
       );
@@ -619,22 +620,27 @@ export async function resolveTxtWithPublicResolvers(
   } = {},
 ): Promise<string[][]> {
   const servers = options.servers ?? parseDnsVerifyResolvers();
-  const timeoutMs = options.timeoutMs ?? 5_000;
+  const publicTimeoutMs = options.timeoutMs ?? 3_000;
+  const fallbackTimeoutMs = 2_000;
   const queryServer =
     options.queryServer ??
     (async (server, hostname) => {
       const resolver = new Resolver();
       resolver.setServers([server]);
-      return withDnsTimeout(resolver.resolveTxt(hostname), timeoutMs, () =>
-        resolver.cancel(),
+      return withDnsTimeout(
+        resolver.resolveTxt(hostname),
+        publicTimeoutMs,
+        () => resolver.cancel(),
       );
     });
   const systemLookup =
     options.systemLookup ??
     (async (hostname) => {
       const resolver = new Resolver();
-      return withDnsTimeout(resolver.resolveTxt(hostname), timeoutMs, () =>
-        resolver.cancel(),
+      return withDnsTimeout(
+        resolver.resolveTxt(hostname),
+        fallbackTimeoutMs,
+        () => resolver.cancel(),
       );
     });
 

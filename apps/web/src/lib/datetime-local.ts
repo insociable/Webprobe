@@ -22,6 +22,19 @@ export function parseDatetimeLocalToUtc(
   return date.toISOString();
 }
 
+export function timezoneOffsetForDatetimeLocal(value: string): number {
+  const match = DATETIME_LOCAL.exec(value.trim());
+  if (!match) return new Date().getTimezoneOffset();
+  const local = new Date(
+    Number(match[1]),
+    Number(match[2]) - 1,
+    Number(match[3]),
+    Number(match[4]),
+    Number(match[5]),
+  );
+  return local.getTimezoneOffset();
+}
+
 export function formatUtcToDatetimeLocal(
   iso: string | null,
   offsetMinutes: number,

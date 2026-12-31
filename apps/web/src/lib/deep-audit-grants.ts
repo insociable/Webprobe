@@ -4,7 +4,7 @@ import {
   randomUUID,
   timingSafeEqual,
 } from "node:crypto";
-import { Resolver } from "node:dns/promises";
+import { resolveTxtWithPublicResolvers } from "@agency-saas/security";
 import {
   deepAuditAuthorizations,
   deepAuditChallenges,
@@ -198,19 +198,18 @@ export async function verifyDeepAuditChallenge(
     )
     .limit(1);
   if (!challenge) throw new Error("Deep challenge unavailable");
-  const resolver = resolveTxt ? undefined : new Resolver();
   let timer: NodeJS.Timeout | undefined;
   let answers: string[][];
   try {
     answers = await Promise.race([
-      (resolveTxt ?? ((name) => resolver!.resolveTxt(name)))(
-        challenge.recordName,
-      ),
+      (
+        resolveTxt ??
+        ((name) => resolveTxtWithPublicResolvers(name, { timeoutMs: 3_000 }))
+      )(challenge.recordName),
       new Promise<never>((_, reject) => {
         timer = setTimeout(() => {
-          resolver?.cancel();
           reject(new Error("Deep DNS proof timed out"));
-        }, DNS_TIMEOUT_MS);
+        }, 7_000);
       }),
     ]);
   } finally {

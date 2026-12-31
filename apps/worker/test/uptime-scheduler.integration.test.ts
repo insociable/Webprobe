@@ -5,6 +5,7 @@ import { eq } from "drizzle-orm";
 import { closeDatabase, getDatabase } from "../src/database.js";
 import {
   claimDueUptimeMonitors,
+  clampUptimeMonitorsToPlans,
   ensureUptimeMonitors,
 } from "../src/uptime-scheduler.js";
 
@@ -110,6 +111,34 @@ describeDatabase("uptime scheduler idempotence", () => {
       await db
         .delete(organizations)
         .where(eq(organizations.id, organizationId));
+    }
+  });
+
+  it("keeps extra URLs stored when a plan would hide them", async () => {
+    const { db } = getDatabase();
+    const fixture = await createVerifiedSite();
+    try {
+      await ensureUptimeMonitors(new Date());
+      await db
+        .update(uptimeMonitors)
+        .set({
+          extraUrls: [
+            "https://a.example.com/",
+            "https://b.example.com/",
+            "https://c.example.com/",
+          ],
+        })
+        .where(eq(uptimeMonitors.siteId, fixture.siteId));
+      await clampUptimeMonitorsToPlans(new Date());
+      const [monitor] = await db
+        .select({ extraUrls: uptimeMonitors.extraUrls })
+        .from(uptimeMonitors)
+        .where(eq(uptimeMonitors.siteId, fixture.siteId));
+      expect(monitor?.extraUrls).toHaveLength(3);
+    } finally {
+      await db
+        .delete(organizations)
+        .where(eq(organizations.id, fixture.organizationId));
     }
   });
 });

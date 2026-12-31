@@ -77,8 +77,22 @@ export async function purgeExpiredUptimeHistory(
   const deliveriesDeleted = await deleteInBatches(
     sql`delete from alert_deliveries where id in (
       select id from alert_deliveries
-      where status in ('sent', 'failed')
-        and created_at < ${deliveriesBefore.toISOString()}::timestamptz
+      where (
+          status in ('sent', 'failed')
+          and created_at < ${deliveriesBefore.toISOString()}::timestamptz
+          and not (
+            event_kind = 'incident-open'
+            and site_id in (
+              select site_id from uptime_incidents where status = 'open'
+            )
+          )
+        )
+        or (
+          status = 'pending'
+          and channel_id in (
+            select id from notification_channels where enabled = false
+          )
+        )
       limit ${batchSize}
     )`,
     batchSize,

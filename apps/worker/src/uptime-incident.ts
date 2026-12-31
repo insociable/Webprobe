@@ -86,8 +86,23 @@ export function nextUptimeCheckAt(
 ): Date {
   const intervalMs = Math.max(1, intervalMinutes) * 60_000;
   const jitterCap = Math.min(30_000, Math.floor(intervalMs * 0.2));
-  const jitterMs = Math.floor(Math.max(0, Math.min(1, random())) * jitterCap);
-  let next = scheduledFor.getTime() + intervalMs + jitterMs;
+  const unit = Math.max(0, Math.min(1, random()));
+  const jitterMs = Math.floor((unit * 2 - 1) * jitterCap);
+  let next = scheduledFor.getTime() + intervalMs;
+  while (next <= now.getTime()) {
+    next += intervalMs;
+  }
+  const jittered = next + jitterMs;
+  return new Date(jittered > now.getTime() ? jittered : next);
+}
+
+export function nominalNextUptimeCheckAt(
+  scheduledFor: Date,
+  intervalMinutes: number,
+  now = scheduledFor,
+): Date {
+  const intervalMs = Math.max(1, intervalMinutes) * 60_000;
+  let next = scheduledFor.getTime() + intervalMs;
   while (next <= now.getTime()) {
     next += intervalMs;
   }

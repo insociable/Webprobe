@@ -3,6 +3,7 @@ import { afterAll, describe, expect, it } from "vitest";
 import {
   organizations,
   sites,
+  uptimeChecks,
   uptimeIncidents,
   uptimeMonitors,
 } from "@agency-saas/db";
@@ -145,6 +146,64 @@ describeDatabase("uptime processor", () => {
         },
       );
       expect(result.skipped).toBe(true);
+    } finally {
+      await db
+        .delete(organizations)
+        .where(eq(organizations.id, row.organizationId));
+    }
+  });
+
+  it("records extra URL failures under their own URL", async () => {
+    const { db } = getDatabase();
+    const row = await fixture();
+    await db
+      .update(uptimeMonitors)
+      .set({ extraUrls: ["https://status.processor.example/"] })
+      .where(eq(uptimeMonitors.id, row.monitorId));
+    try {
+      await processUptimeJob(
+        {
+          monitorId: row.monitorId,
+          organizationId: row.organizationId,
+          siteId: row.siteId,
+          scheduledFor: "2026-12-31T13:00:00.000Z",
+        },
+        new Date("2026-12-31T13:00:00.000Z"),
+        {
+          check: async (url) =>
+            url.includes("status.")
+              ? {
+                  ok: false,
+                  statusCode: 503,
+                  durationMs: 9,
+                  tlsDaysRemaining: 20,
+                  finalUrl: url,
+                  errorKind: "http",
+                  errorCode: "HTTP_503",
+                }
+              : {
+                  ok: true,
+                  statusCode: 200,
+                  durationMs: 8,
+                  tlsDaysRemaining: 20,
+                  finalUrl: url,
+                },
+        },
+      );
+      const checks = await db
+        .select({
+          url: uptimeChecks.url,
+          ok: uptimeChecks.ok,
+        })
+        .from(uptimeChecks)
+        .where(eq(uptimeChecks.monitorId, row.monitorId));
+      expect(
+        checks.find((item) => item.url === "https://processor.example/")?.ok,
+      ).toBe(true);
+      expect(
+        checks.find((item) => item.url === "https://status.processor.example/")
+          ?.ok,
+      ).toBe(false);
     } finally {
       await db
         .delete(organizations)

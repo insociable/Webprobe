@@ -6,10 +6,10 @@ import {
 import {
   clampUptimeIntervalMinutes,
   planFor,
+  siteIncluded,
   sites,
   uptimeChecks,
   uptimeMonitors,
-  uptimePlanLimits,
 } from "@agency-saas/db";
 import { resolveUptimeMinIntervalMinutes } from "@agency-saas/contracts";
 import { hasCurrentSiteOwnershipProof } from "@agency-saas/security";
@@ -27,7 +27,10 @@ import {
 } from "drizzle-orm";
 import type { Logger } from "pino";
 import { getDatabase } from "./database.js";
-import { nextUptimeCheckAt, staggeredFirstCheckAt } from "./uptime-incident.js";
+import {
+  nominalNextUptimeCheckAt,
+  staggeredFirstCheckAt,
+} from "./uptime-incident.js";
 
 export function resolveUptimeSchedulerBatchSize(
   env: NodeJS.ProcessEnv = process.env,
@@ -120,8 +123,10 @@ export async function clampUptimeMonitorsToPlans(
     .select({
       id: uptimeMonitors.id,
       organizationId: uptimeMonitors.organizationId,
+      siteId: uptimeMonitors.siteId,
       intervalMinutes: uptimeMonitors.intervalMinutes,
       extraUrls: uptimeMonitors.extraUrls,
+      enabled: uptimeMonitors.enabled,
     })
     .from(uptimeMonitors);
   const floor = resolveUptimeMinIntervalMinutes(process.env);
@@ -133,22 +138,32 @@ export async function clampUptimeMonitorsToPlans(
       plan = await planFor(db, monitor.organizationId, now);
       planCache.set(monitor.organizationId, plan);
     }
-    const limits = uptimePlanLimits(plan);
     const interval = clampUptimeIntervalMinutes(
       monitor.intervalMinutes,
       plan,
       floor,
     );
-    const extraUrls = monitor.extraUrls.slice(0, limits.maxExtraUrls);
+    const included = await siteIncluded(
+      db,
+      monitor.organizationId,
+      monitor.siteId,
+      plan,
+    );
     if (
       interval !== monitor.intervalMinutes ||
-      extraUrls.length !== monitor.extraUrls.length
+      (!included && monitor.enabled)
     ) {
       await db
         .update(uptimeMonitors)
         .set({
           intervalMinutes: interval,
-          extraUrls,
+          ...(included
+            ? {}
+            : {
+                enabled: false,
+                currentStatus: "paused",
+                nextCheckAt: null,
+              }),
           updatedAt: now,
         })
         .where(eq(uptimeMonitors.id, monitor.id));
@@ -250,13 +265,13 @@ export async function claimDueUptimeMonitors(
         continue;
       }
       const scheduledFor = row.monitor.nextCheckAt ?? now;
+      const plan = await planFor(tx, row.monitor.organizationId, now);
       await tx
         .update(uptimeMonitors)
         .set({
-          nextCheckAt: nextUptimeCheckAt(
+          nextCheckAt: nominalNextUptimeCheckAt(
             scheduledFor,
             row.monitor.intervalMinutes,
-            Math.random,
             now,
           ),
           lastClaimedAt: now,
@@ -266,6 +281,16 @@ export async function claimDueUptimeMonitors(
         .where(eq(uptimeMonitors.id, row.monitor.id));
 
       if (!hasCurrentSiteOwnershipProof(row.site, now)) {
+        continue;
+      }
+      if (
+        !(await siteIncluded(
+          tx,
+          row.monitor.organizationId,
+          row.monitor.siteId,
+          plan,
+        ))
+      ) {
         continue;
       }
 

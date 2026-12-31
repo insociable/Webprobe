@@ -93,4 +93,66 @@ describeDatabase("uptime retention", () => {
         .where(eq(organizations.id, organizationId));
     }
   });
+
+  it("keeps incident-open deliveries while the incident is still open", async () => {
+    const { db } = getDatabase();
+    const organizationId = randomUUID();
+    const siteId = randomUUID();
+    const monitorId = randomUUID();
+    const channelId = randomUUID();
+    await db.insert(organizations).values({
+      id: organizationId,
+      name: "Open incident retention",
+    });
+    await db.insert(sites).values({
+      id: siteId,
+      organizationId,
+      name: "Open site",
+      canonicalUrl: "https://open.example/",
+      status: "active",
+      verifiedAt: new Date(),
+    });
+    await db.insert(uptimeMonitors).values({
+      id: monitorId,
+      organizationId,
+      siteId,
+    });
+    await db.insert(notificationChannels).values({
+      id: channelId,
+      organizationId,
+      kind: "email",
+      name: "Open",
+    });
+    const incidentId = randomUUID();
+    await db.insert(uptimeIncidents).values({
+      id: incidentId,
+      organizationId,
+      siteId,
+      monitorId,
+      status: "open",
+      openedAt: new Date("2020-01-01T00:00:00.000Z"),
+    });
+    await db.insert(alertDeliveries).values({
+      organizationId,
+      siteId,
+      channelId,
+      eventKind: "incident-open",
+      dedupeKey: `incident-open:${incidentId}`,
+      status: "sent",
+      createdAt: new Date("2020-01-01T00:00:00.000Z"),
+      updatedAt: new Date("2020-01-01T00:00:00.000Z"),
+    });
+    try {
+      await purgeExpiredUptimeHistory(new Date("2026-12-31T00:00:00.000Z"));
+      const remaining = await db
+        .select({ id: alertDeliveries.id })
+        .from(alertDeliveries)
+        .where(eq(alertDeliveries.channelId, channelId));
+      expect(remaining).toHaveLength(1);
+    } finally {
+      await db
+        .delete(organizations)
+        .where(eq(organizations.id, organizationId));
+    }
+  });
 });
