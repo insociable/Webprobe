@@ -1,5 +1,8 @@
 import { createHash } from "node:crypto";
-import { canonicalizeCrawlUrl } from "../crawler/url-normalize.js";
+import {
+  canonicalizeCrawlUrl,
+  crawlVisitKey,
+} from "../crawler/url-normalize.js";
 
 export type ObservedUrl = {
   /** URL safe to retain in scan output. Query strings and fragments are removed. */
@@ -25,12 +28,12 @@ function fragmentFreeUrl(rawUrl: string): URL | null {
 }
 
 export function createUrlKey(rawUrl: string): string | null {
-  const url = fragmentFreeUrl(rawUrl);
-  if (!url) {
+  const identity = crawlVisitKey(rawUrl) ?? fragmentFreeUrl(rawUrl)?.toString();
+  if (!identity) {
     return null;
   }
 
-  return createHash("sha256").update(url.toString()).digest("hex");
+  return createHash("sha256").update(identity).digest("hex");
 }
 
 export function isAllowedCanonicalOriginShift(

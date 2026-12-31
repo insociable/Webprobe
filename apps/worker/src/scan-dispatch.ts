@@ -6,6 +6,7 @@ import type { Logger } from "pino";
 import { getDatabase } from "./database.js";
 import { ensureSiteOwnershipProof } from "./site-ownership.js";
 import type { ScanMode } from "./scan-engine/types.js";
+import { resolveScanProfile } from "./scan-engine/profiles.js";
 
 export type ScanDispatchEnqueuer = (payload: ScanJob) => Promise<void>;
 export type ScanJobPresenceChecker = (scanId: string) => Promise<boolean>;
@@ -353,7 +354,7 @@ export async function dispatchDueScanJobs(
       profile:
         dispatch.scanMode === "public_audit"
           ? {
-              maxPages: 15,
+              maxPages: resolveScanProfile("public_audit").budget.pages,
               navigationTimeoutMs: 20_000,
               checkAccessibility: true,
               captureScreenshots: true,

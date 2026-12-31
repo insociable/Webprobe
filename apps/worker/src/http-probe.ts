@@ -15,8 +15,10 @@ import {
   parseRetryAfterMs,
   retryBackoffMs,
   sharedHostPoliteness,
+  sleepCappedByDeadline,
 } from "./crawler/politeness.js";
 import { DEFAULT_MAX_RETRIES } from "./crawler/config.js";
+import { readBoundedStream } from "./crawler/bounded-stream.js";
 
 export type ValidatedHttpTarget = Awaited<
   ReturnType<typeof assertPublicHttpUrl>
@@ -588,30 +590,11 @@ async function requestPinnedTextTarget(
           return;
         }
 
-        const chunks: Buffer[] = [];
-        let receivedBytes = 0;
-        response.on("data", (chunk: Buffer) => {
-          receivedBytes += chunk.length;
-          if (receivedBytes > maxBytes) {
-            response.destroy();
-            rejectOnce(
-              codedError(
-                "ERR_RESPONSE_TOO_LARGE",
-                "Response body exceeds configured limit",
-              ),
-            );
-            return;
-          }
-          chunks.push(chunk);
-        });
-        response.once("end", () => {
-          resolveOnce({
-            statusCode,
-            headers,
-            body: Buffer.concat(chunks),
-          });
-        });
-        response.once("error", rejectOnce);
+        void readBoundedStream(response, maxBytes)
+          .then((body) => {
+            resolveOnce({ statusCode, headers, body });
+          })
+          .catch(rejectOnce);
       },
     );
 
@@ -691,7 +674,7 @@ export async function fetchBoundedBytesResource(
         Math.max(0, deadline - Date.now()),
       );
       retryCount += 1;
-      if (waitMs > 0) await sleep(waitMs);
+      if (waitMs > 0) await sleepCappedByDeadline(waitMs, deadline);
       continue;
     }
     const location = firstHeaderValue(response.headers, "location");

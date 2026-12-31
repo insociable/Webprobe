@@ -36,10 +36,10 @@ describe("crawler identity and caps", () => {
   });
 
   it("keeps current page caps unless an operator override is set", () => {
-    expect(resolvePageCap("public_audit", {})).toBe(15);
-    expect(resolvePageCap("verified_monitoring", {})).toBe(20);
-    expect(resolvePageCap("verified_deep_audit", {})).toBe(40);
-    expect(resolveScanProfile("public_audit").budget.pages).toBe(15);
+    expect(resolvePageCap("public_audit", {})).toBe(25);
+    expect(resolvePageCap("verified_monitoring", {})).toBe(40);
+    expect(resolvePageCap("verified_deep_audit", {})).toBe(60);
+    expect(resolveScanProfile("public_audit").budget.pages).toBe(25);
     expect(
       resolvePageCap("public_audit", {
         WEBPROBE_MAX_PAGES_PUBLIC_AUDIT: "25",
@@ -54,12 +54,12 @@ describe("crawler identity and caps", () => {
 });
 
 describe("URL canonicalization", () => {
-  it("drops fragments, tracking params and trailing slashes", () => {
+  it("drops fragments and tracking params but keeps the original trailing slash", () => {
     expect(
       canonicalizeCrawlUrl(
         "https://EXAMPLE.com:443/About/?utm_source=x&gclid=1&page=2#top",
       ),
-    ).toBe("https://example.com/About?page=2");
+    ).toBe("https://example.com/About/?page=2");
     expect(canonicalizeCrawlUrl("https://example.com/")).toBe(
       "https://example.com/",
     );

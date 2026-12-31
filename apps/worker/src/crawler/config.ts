@@ -1,9 +1,9 @@
 import type { ScanMode } from "../scan-engine/types.js";
 
 export const DEFAULT_PAGE_CAPS: Record<ScanMode, number> = {
-  public_audit: 15,
-  verified_monitoring: 20,
-  verified_deep_audit: 40,
+  public_audit: 25,
+  verified_monitoring: 40,
+  verified_deep_audit: 60,
 };
 
 export const DEFAULT_CRAWL_DELAY_MS = 750;

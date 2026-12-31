@@ -15,7 +15,41 @@ export type HostPolitenessOptions = {
   concurrency?: number;
   now?: () => number;
   sleep?: (ms: number) => Promise<void>;
+  deadline?: number;
 };
+
+export class ScanDeadlineError extends Error {
+  constructor() {
+    super("Browser scan deadline exceeded");
+    this.name = "ScanDeadlineError";
+  }
+}
+
+export function isScanDeadlineError(error: unknown): boolean {
+  return (
+    error instanceof ScanDeadlineError ||
+    (error instanceof Error &&
+      error.message === "Browser scan deadline exceeded")
+  );
+}
+
+export async function sleepCappedByDeadline(
+  waitMs: number,
+  deadline: number | undefined,
+  sleep: (ms: number) => Promise<void> = defaultSleep,
+  now: () => number = Date.now,
+): Promise<void> {
+  if (waitMs <= 0) return;
+  if (deadline === undefined) {
+    await sleep(waitMs);
+    return;
+  }
+  const remaining = deadline - now();
+  if (remaining <= 0 || waitMs > remaining) {
+    throw new ScanDeadlineError();
+  }
+  await sleep(waitMs);
+}
 
 function defaultSleep(ms: number): Promise<void> {
   return new Promise((resolve) => {
@@ -29,6 +63,7 @@ export class HostPolitenessGate {
   private readonly concurrency: number;
   private readonly now: () => number;
   private readonly sleep: (ms: number) => Promise<void>;
+  private deadline: number | undefined;
 
   constructor(options: HostPolitenessOptions = {}) {
     this.delayMs = options.delayMs ?? resolveCrawlDelayMs();
@@ -38,6 +73,11 @@ export class HostPolitenessGate {
     );
     this.now = options.now ?? Date.now;
     this.sleep = options.sleep ?? defaultSleep;
+    this.deadline = options.deadline;
+  }
+
+  setDeadline(deadline: number): void {
+    this.deadline = deadline;
   }
 
   setDelayMs(delayMs: number): void {
@@ -72,7 +112,10 @@ export class HostPolitenessGate {
     state.active += 1;
     const waitMs = Math.max(0, state.lastStartedAt + this.delayMs - this.now());
     if (waitMs > 0) {
-      await this.sleep(waitMs);
+      await sleepCappedByDeadline(waitMs, this.deadline, this.sleep, this.now);
+    }
+    if (this.deadline !== undefined && this.now() >= this.deadline) {
+      throw new ScanDeadlineError();
     }
     state.lastStartedAt = this.now();
   }

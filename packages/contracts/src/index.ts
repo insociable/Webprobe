@@ -34,7 +34,7 @@ export const FindingCategorySchema = z.enum([
 export type FindingCategory = z.infer<typeof FindingCategorySchema>;
 
 export const ScanProfileSchema = z.object({
-  maxPages: z.number().int().min(1).max(100).default(20),
+  maxPages: z.number().int().min(1).max(100).default(40),
   navigationTimeoutMs: z.number().int().min(1_000).max(60_000).default(20_000),
   checkAccessibility: z.boolean().default(true),
   captureScreenshots: z.boolean().default(true),
@@ -47,7 +47,7 @@ export const ScanJobSchema = z.object({
   siteId: z.string().uuid(),
   targetUrl: z.string().url(),
   profile: ScanProfileSchema.default({
-    maxPages: 20,
+    maxPages: 40,
     navigationTimeoutMs: 20_000,
     checkAccessibility: true,
     captureScreenshots: true,

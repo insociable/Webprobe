@@ -29,13 +29,16 @@ import { classifyPageFailure, isTimeoutError } from "./crawler/page-errors.js";
 import {
   HostPolitenessGate,
   isRetryableStatus,
+  isScanDeadlineError,
   parseRetryAfterMs,
   retryBackoffMs,
+  sleepCappedByDeadline,
 } from "./crawler/politeness.js";
 import { collectSitemapPageUrls } from "./crawler/sitemap.js";
 import {
   canonicalizeCrawlUrl,
   crawlPathDepth,
+  crawlVisitKey,
 } from "./crawler/url-normalize.js";
 import { resolveScanProfile } from "./scan-engine/profiles.js";
 import type {
@@ -172,8 +175,8 @@ function boundedNavigationTimeout(value?: number): number {
   return Math.max(1_000, Math.min(value ?? 20_000, 60_000));
 }
 
-function boundedScanTimeout(value?: number): number {
-  return Math.max(100, Math.min(value ?? 120_000, 180_000));
+function boundedScanTimeout(value: number | undefined, cap: number): number {
+  return Math.max(100, Math.min(value ?? cap, cap));
 }
 
 function boundedNetworkCaptureTimeout(value?: number): number {
@@ -264,22 +267,44 @@ async function loadSitemapPageUrls(
     robotsSitemaps,
     fetchDocument: async (url) => {
       const timeoutMs = Math.min(5_000, remainingScanTime(deadline));
-      const result = await fetchBoundedBytesResource(url, {
-        resolver,
-        timeoutMs,
-        maxRedirects: 3,
-        maxBytes: DEFAULT_MAX_SITEMAP_BYTES,
-        userAgent,
-        allowRedirect: isSafePublicAuditRedirect,
-      }).catch(() => null);
-      if (!result) return null;
-      return {
-        statusCode: result.statusCode,
-        body: result.body,
-        finalUrl: result.finalUrl,
-      };
+      try {
+        const result = await fetchBoundedBytesResource(url, {
+          resolver,
+          timeoutMs,
+          maxRedirects: 3,
+          maxBytes: DEFAULT_MAX_SITEMAP_BYTES,
+          userAgent,
+          allowRedirect: isSafePublicAuditRedirect,
+        });
+        return {
+          statusCode: result.statusCode,
+          body: result.body,
+          finalUrl: result.finalUrl,
+        };
+      } catch (error) {
+        if (isScanDeadlineError(error) || Date.now() >= deadline) {
+          throw error;
+        }
+        return null;
+      }
     },
   });
+}
+
+async function measureDocumentBytes(
+  response: Response | null | undefined,
+): Promise<number | null> {
+  if (!response || typeof response.body !== "function") return null;
+  try {
+    const body = await response.body();
+    return body.byteLength;
+  } catch {
+    return null;
+  }
+}
+
+function visitKey(rawUrl: string): string {
+  return crawlVisitKey(rawUrl) ?? rawUrl;
 }
 
 function remainingScanTime(deadline: number): number {
@@ -576,16 +601,18 @@ export async function runBrowserScan(
       ? Math.min(requestedNavigationTimeoutMs, profile.navigationTimeoutMs)
       : requestedNavigationTimeoutMs;
   const scanTimeoutMs = boundedScanTimeout(
-    options.scanTimeoutMs ?? profile.budget.maxDurationMs,
+    options.scanTimeoutMs,
+    profile.budget.maxDurationMs,
   );
+  const scanDeadline = Date.now() + scanTimeoutMs;
   const politeness = new HostPolitenessGate({
     delayMs: options.crawlDelayMs ?? resolveCrawlDelayMs(),
     concurrency: resolveHostConcurrency(scanMode),
+    deadline: scanDeadline,
   });
   const networkCaptureTimeoutMs = boundedNetworkCaptureTimeout(
     options.networkCaptureTimeoutMs,
   );
-  const scanDeadline = Date.now() + scanTimeoutMs;
   const checkAccessibility = options.checkAccessibility ?? true;
   const captureScreenshot = options.captureScreenshot ?? false;
   const createSession = options.createSession ?? createIsolatedBrowserSession;
@@ -669,7 +696,13 @@ export async function runBrowserScan(
     robotsPolicy?.sitemaps ?? robots.policy?.sitemaps ?? [],
     scanDeadline,
     userAgent,
-  ).catch(() => []);
+  ).catch((error) => {
+    if (isScanDeadlineError(error) || Date.now() >= scanDeadline) {
+      crawlCoverage.markTimeBudgetExceeded();
+      return [] as string[];
+    }
+    return [] as string[];
+  });
 
   let publicDocumentPolicyBlocked = false;
   const blockPublicDocument = (): false => {
@@ -786,8 +819,8 @@ export async function runBrowserScan(
         continue;
       }
       if (
-        sitemapCandidate.candidate.navigationUrl ===
-        initialCandidate.navigationUrl
+        visitKey(sitemapCandidate.candidate.navigationUrl) ===
+        visitKey(initialCandidate.navigationUrl)
       ) {
         continue;
       }
@@ -804,6 +837,7 @@ export async function runBrowserScan(
     }
     sortCrawlQueue(pending);
     const seen = new Set<string>();
+    let timeBudgetReached = false;
     const observations: BrowserPageObservation[] = [];
     const networkCollector = new NetworkObservationCollector(crawlOrigin);
     const pendingNetworkCaptures = new Set<Promise<void>>();
@@ -862,404 +896,465 @@ export async function runBrowserScan(
       recordFailedNetworkRequest(request, activePageUrl, networkCollector);
     });
 
-    while (pending.length > 0 && observations.length < maxPages) {
-      const target = pending.shift();
-      if (!target || seen.has(target.candidate.navigationUrl)) {
-        continue;
-      }
-      seen.add(target.candidate.navigationUrl);
-      activePageUrl = target.candidate.navigationUrl;
-      let response;
-      try {
-        response = await politeness.schedule(
-          new URL(target.candidate.navigationUrl).hostname,
-          async () => {
-            let lastError: unknown;
-            for (let attempt = 0; attempt <= 2; attempt += 1) {
-              try {
-                const navigation = await page.goto(
-                  target.candidate.navigationUrl,
-                  {
-                    waitUntil: "domcontentloaded",
-                    timeout: Math.min(
-                      navigationTimeoutMs,
-                      remainingScanTime(scanDeadline),
-                    ),
-                  },
-                );
-                const status = navigation?.status() ?? 0;
-                if (isRetryableStatus(status) && attempt < 2) {
-                  const retryAfter = parseRetryAfterMs(
-                    navigation && typeof navigation.headers === "function"
-                      ? (navigation.headers()["retry-after"] ?? null)
-                      : null,
+    try {
+      while (pending.length > 0 && observations.length < maxPages) {
+        if (Date.now() >= scanDeadline) {
+          timeBudgetReached = true;
+          crawlCoverage.markTimeBudgetExceeded();
+          break;
+        }
+        const target = pending.shift();
+        if (!target || seen.has(visitKey(target.candidate.navigationUrl))) {
+          continue;
+        }
+        seen.add(visitKey(target.candidate.navigationUrl));
+        activePageUrl = target.candidate.navigationUrl;
+        let response;
+        try {
+          response = await politeness.schedule(
+            new URL(target.candidate.navigationUrl).hostname,
+            async () => {
+              let lastError: unknown;
+              for (let attempt = 0; attempt <= 2; attempt += 1) {
+                try {
+                  const navigation = await page.goto(
+                    target.candidate.navigationUrl,
+                    {
+                      waitUntil: "domcontentloaded",
+                      timeout: Math.min(
+                        navigationTimeoutMs,
+                        remainingScanTime(scanDeadline),
+                      ),
+                    },
                   );
-                  await new Promise((resolve) =>
-                    setTimeout(resolve, retryBackoffMs(attempt, retryAfter)),
-                  );
-                  continue;
-                }
-                return navigation;
-              } catch (error) {
-                lastError = error;
-                if (attempt >= 2 || !isTimeoutError(error)) {
-                  throw error;
+                  const status = navigation?.status() ?? 0;
+                  if (isRetryableStatus(status) && attempt < 2) {
+                    const retryAfter = parseRetryAfterMs(
+                      navigation && typeof navigation.headers === "function"
+                        ? (navigation.headers()["retry-after"] ?? null)
+                        : null,
+                    );
+                    await sleepCappedByDeadline(
+                      retryBackoffMs(attempt, retryAfter),
+                      scanDeadline,
+                    );
+                    continue;
+                  }
+                  return navigation;
+                } catch (error) {
+                  lastError = error;
+                  if (attempt >= 2 || !isTimeoutError(error)) {
+                    throw error;
+                  }
                 }
               }
+              throw lastError ?? new Error("Browser navigation failed");
+            },
+          );
+        } catch (error) {
+          if (isScanDeadlineError(error) || Date.now() >= scanDeadline) {
+            timeBudgetReached = true;
+            crawlCoverage.markTimeBudgetExceeded();
+            break;
+          }
+          if (!target.sourcePageUrl) {
+            if (scanMode === "public_audit" && publicDocumentPolicyBlocked) {
+              return publicAuditNoNavigationResult(crawlCoverage, crawlOrigin);
             }
-            throw lastError ?? new Error("Browser navigation failed");
-          },
-        );
-      } catch (error) {
-        if (!target.sourcePageUrl) {
-          if (scanMode === "public_audit" && publicDocumentPolicyBlocked) {
+            throw new Error("Initial browser navigation failed");
+          }
+
+          observations.push({
+            url: reportSafeUrl(target.candidate.navigationUrl),
+            sourcePageUrl: target.sourcePageUrl,
+            statusCode: null,
+            navigationFailed: true,
+            javascriptErrorCount: 0,
+            accessibilityViolations: [],
+          });
+          crawlCoverage.markVisited(target.candidate, {
+            finalUrl: target.candidate.navigationUrl,
+            statusCode: null,
+            navigationFailed: true,
+            failureReason: classifyPageFailure({
+              navigationFailed: true,
+              statusCode: null,
+              timedOut: isTimeoutError(error),
+            }),
+          });
+          continue;
+        }
+
+        const validatedFinal = await assertPublicHttpUrl(page.url(), resolver);
+        const finalUrl = validatedFinal.url.toString();
+        seen.add(visitKey(finalUrl));
+        const reportUrl = reportSafeUrl(finalUrl);
+        const statusCode = response?.status() ?? null;
+
+        activePageUrl = finalUrl;
+        if (
+          !target.sourcePageUrl &&
+          validatedFinal.url.origin !== crawlOrigin
+        ) {
+          const canonicalRedirectAllowed =
+            scanMode === "public_audit"
+              ? isSafePublicAuditRedirect(initialTarget.url, validatedFinal.url)
+              : isAllowedCanonicalOriginShift(
+                  initialTarget.url.toString(),
+                  validatedFinal.url.toString(),
+                );
+          if (scanMode === "public_audit" && !canonicalRedirectAllowed) {
             return publicAuditNoNavigationResult(crawlCoverage, crawlOrigin);
           }
-          throw new Error("Initial browser navigation failed");
-        }
-
-        observations.push({
-          url: reportSafeUrl(target.candidate.navigationUrl),
-          sourcePageUrl: target.sourcePageUrl,
-          statusCode: null,
-          navigationFailed: true,
-          javascriptErrorCount: 0,
-          accessibilityViolations: [],
-        });
-        crawlCoverage.markVisited(target.candidate, {
-          finalUrl: target.candidate.navigationUrl,
-          statusCode: null,
-          navigationFailed: true,
-          failureReason: classifyPageFailure({
-            navigationFailed: true,
-            statusCode: null,
-            timedOut: isTimeoutError(error),
-          }),
-        });
-        continue;
-      }
-
-      const validatedFinal = await assertPublicHttpUrl(page.url(), resolver);
-      const finalUrl = validatedFinal.url.toString();
-      seen.add(finalUrl);
-      const reportUrl = reportSafeUrl(finalUrl);
-      const statusCode = response?.status() ?? null;
-
-      activePageUrl = finalUrl;
-      if (!target.sourcePageUrl && validatedFinal.url.origin !== crawlOrigin) {
-        const canonicalRedirectAllowed =
-          scanMode === "public_audit"
-            ? isSafePublicAuditRedirect(initialTarget.url, validatedFinal.url)
-            : isAllowedCanonicalOriginShift(
-                initialTarget.url.toString(),
-                validatedFinal.url.toString(),
-              );
-        if (scanMode === "public_audit" && !canonicalRedirectAllowed) {
-          return publicAuditNoNavigationResult(crawlCoverage, crawlOrigin);
-        }
-        if (canonicalRedirectAllowed) {
-          crawlOrigin = validatedFinal.url.origin;
-          networkCollector.setFirstPartyOrigin(crawlOrigin);
-          if (scanMode === "public_audit") {
-            robotsPolicy = robotsPolicies.get(crawlOrigin) ?? null;
-            if (!robotsPolicy) {
-              crawlCoverage.markRobotsPolicyUnavailable();
-              stopPublicCrawl = true;
+          if (canonicalRedirectAllowed) {
+            crawlOrigin = validatedFinal.url.origin;
+            networkCollector.setFirstPartyOrigin(crawlOrigin);
+            if (scanMode === "public_audit") {
+              robotsPolicy = robotsPolicies.get(crawlOrigin) ?? null;
+              if (!robotsPolicy) {
+                crawlCoverage.markRobotsPolicyUnavailable();
+                stopPublicCrawl = true;
+              }
             }
           }
         }
-      }
-      const sameOrigin = validatedFinal.url.origin === crawlOrigin;
-      const responseHeaders =
-        response && typeof response.headers === "function"
-          ? response.headers()
-          : {};
-      const contentLengthHeader = responseHeaders["content-length"];
-      const declaredBytes = contentLengthHeader
-        ? Number(contentLengthHeader)
-        : null;
-      const tooLarge =
-        declaredBytes !== null &&
-        Number.isFinite(declaredBytes) &&
-        declaredBytes > DEFAULT_MAX_DOCUMENT_BYTES;
-      const healthyDocument =
-        (statusCode === null || statusCode < 400) && !tooLarge;
+        const sameOrigin = validatedFinal.url.origin === crawlOrigin;
+        const responseHeaders =
+          response && typeof response.headers === "function"
+            ? response.headers()
+            : {};
+        const contentLengthHeader = responseHeaders["content-length"];
+        const declaredBytes = contentLengthHeader
+          ? Number(contentLengthHeader)
+          : null;
+        const streamedBytes = await measureDocumentBytes(response);
+        const tooLarge =
+          (declaredBytes !== null &&
+            Number.isFinite(declaredBytes) &&
+            declaredBytes > DEFAULT_MAX_DOCUMENT_BYTES) ||
+          (streamedBytes !== null &&
+            streamedBytes > DEFAULT_MAX_DOCUMENT_BYTES);
+        const healthyDocument =
+          (statusCode === null || statusCode < 400) && !tooLarge;
 
-      if (sameOrigin && healthyDocument) {
-        await page.waitForTimeout(100);
-      }
+        if (sameOrigin && healthyDocument) {
+          await page.waitForTimeout(100);
+        }
 
-      if (captureScreenshot && !screenshot && sameOrigin && healthyDocument) {
-        screenshot = await capturePrimaryScreenshot(page);
-      }
+        if (captureScreenshot && !screenshot && sameOrigin && healthyDocument) {
+          screenshot = await capturePrimaryScreenshot(page);
+        }
 
-      const accessibilityViolations =
-        sameOrigin && healthyDocument && checkAccessibility
-          ? await withinTimeout(
-              analyzeAccessibility(page),
-              remainingScanTime(scanDeadline),
-              "Browser scan deadline exceeded",
-            )
-          : [];
+        const accessibilityViolations =
+          sameOrigin && healthyDocument && checkAccessibility
+            ? await withinTimeout(
+                analyzeAccessibility(page),
+                remainingScanTime(scanDeadline),
+                "Browser scan deadline exceeded",
+              )
+            : [];
 
-      observations.push({
-        url: reportUrl,
-        sourcePageUrl: target.sourcePageUrl,
-        statusCode,
-        navigationFailed: false,
-        javascriptErrorCount: sameOrigin
-          ? (javascriptErrorsByUrl.get(reportUrl) ?? 0)
-          : 0,
-        accessibilityViolations,
-      });
-      crawlCoverage.markVisited(target.candidate, {
-        finalUrl,
-        statusCode,
-        navigationFailed: false,
-        failureReason: classifyPageFailure({
-          navigationFailed: false,
+        observations.push({
+          url: reportUrl,
+          sourcePageUrl: target.sourcePageUrl,
           statusCode,
-          tooLarge,
-        }),
-      });
-
-      if (sameOrigin && healthyDocument) {
-        analyzedSameOriginPageCount += 1;
-        performanceEligiblePageCount += 1;
-        seoEligiblePageCount += 1;
-        const [labSnapshot, seoFacts] = await withinTimeout(
-          Promise.all([
-            readLabPerformanceSnapshot(page),
-            extractSeoDocumentFacts(page),
-          ]),
-          remainingScanTime(scanDeadline),
-          "Browser scan deadline exceeded",
-        );
-        if (labSnapshot) {
-          labSnapshots.push({ url: finalUrl, snapshot: labSnapshot });
-        }
-        if (seoFacts) {
-          const headerRobots = responseRobotsDirectives(response ?? null);
-          const seoPage = analyzeSeoPage({
-            url: finalUrl,
-            statusCode,
-            facts: {
-              ...seoFacts,
-              robots: [...seoFacts.robots, ...headerRobots.values],
-              contentTruncated:
-                seoFacts.contentTruncated || headerRobots.truncated,
-            },
-          });
-          if (seoPage) {
-            seoPages.push(seoPage);
-          }
-        }
-      }
-
-      if (
-        !crawlOrigin ||
-        !sameOrigin ||
-        !healthyDocument ||
-        observations.length >= maxPages
-      ) {
-        continue;
-      }
-
-      let hrefs: string[];
-      try {
-        hrefs = await withinTimeout(
-          extractPageHrefs(page),
-          remainingScanTime(scanDeadline),
-          "Browser scan deadline exceeded",
-        );
-      } catch {
-        linkExtractionFailureCount += 1;
-        continue;
-      }
-      for (const href of hrefs) {
-        const candidateResult = classifyCrawlCandidate(
-          href,
-          finalUrl,
-          crawlOrigin,
-        );
-        if (!candidateResult.accepted) {
-          crawlCoverage.ignore(candidateResult, reportUrl);
-          continue;
-        }
-        const candidate = candidateResult.candidate;
-        if (
-          (scanMode === "public_audit" || robotsPolicy) &&
-          (stopPublicCrawl ||
-            !robotsPolicy ||
-            !isRobotsPathAllowed(
-              robotsPolicy,
-              new URL(candidate.navigationUrl),
-            ))
-        ) {
-          if (robotsPolicy && !stopPublicCrawl) {
-            crawlCoverage.markRobotsDisallowed(candidate, reportUrl);
-          }
-          continue;
-        }
-        if (
-          seen.has(candidate.navigationUrl) ||
-          pending.some(
-            (pendingTarget) =>
-              pendingTarget.candidate.navigationUrl === candidate.navigationUrl,
-          )
-        ) {
-          crawlCoverage.discover(candidate, reportUrl);
-          continue;
-        }
-
-        if (observations.length + pending.length >= maxPages) {
-          crawlCoverage.markBudgetExceeded(candidate, reportUrl);
-          continue;
-        }
-
-        crawlCoverage.discover(candidate, reportUrl);
-        pending.push({
-          candidate,
-          sourcePageUrl: reportUrl,
-          depth: target.depth + 1,
-          fromSitemap: false,
+          navigationFailed: false,
+          javascriptErrorCount: sameOrigin
+            ? (javascriptErrorsByUrl.get(reportUrl) ?? 0)
+            : 0,
+          accessibilityViolations,
         });
-        sortCrawlQueue(pending);
-      }
-    }
+        crawlCoverage.markVisited(target.candidate, {
+          finalUrl,
+          statusCode,
+          navigationFailed: false,
+          failureReason: classifyPageFailure({
+            navigationFailed: false,
+            statusCode,
+            tooLarge,
+          }),
+        });
 
-    if (observations.length >= maxPages || pending.length > 0) {
-      crawlCoverage.markRemainingBudgetExceeded();
-    }
-    if (pendingNetworkCaptures.size > 0) {
-      await withinTimeout(
-        Promise.all([...pendingNetworkCaptures]),
-        Math.min(
-          networkCaptureTimeoutMs + 100,
-          remainingScanTime(scanDeadline),
-        ),
-        "Pending network metadata collection timed out",
-      ).catch(() => {
-        networkCaptureFailureCount += pendingNetworkCaptures.size;
+        if (sameOrigin && healthyDocument) {
+          analyzedSameOriginPageCount += 1;
+          performanceEligiblePageCount += 1;
+          seoEligiblePageCount += 1;
+          const [labSnapshot, seoFacts] = await withinTimeout(
+            Promise.all([
+              readLabPerformanceSnapshot(page),
+              extractSeoDocumentFacts(page),
+            ]),
+            remainingScanTime(scanDeadline),
+            "Browser scan deadline exceeded",
+          );
+          if (labSnapshot) {
+            labSnapshots.push({ url: finalUrl, snapshot: labSnapshot });
+          }
+          if (seoFacts) {
+            const headerRobots = responseRobotsDirectives(response ?? null);
+            const seoPage = analyzeSeoPage({
+              url: finalUrl,
+              statusCode,
+              facts: {
+                ...seoFacts,
+                robots: [...seoFacts.robots, ...headerRobots.values],
+                contentTruncated:
+                  seoFacts.contentTruncated || headerRobots.truncated,
+              },
+            });
+            if (seoPage) {
+              seoPages.push(seoPage);
+            }
+          }
+        }
+
+        if (
+          !crawlOrigin ||
+          !sameOrigin ||
+          !healthyDocument ||
+          observations.length >= maxPages
+        ) {
+          continue;
+        }
+
+        let hrefs: string[];
+        try {
+          hrefs = await withinTimeout(
+            extractPageHrefs(page),
+            remainingScanTime(scanDeadline),
+            "Browser scan deadline exceeded",
+          );
+        } catch {
+          linkExtractionFailureCount += 1;
+          continue;
+        }
+        for (const href of hrefs) {
+          const candidateResult = classifyCrawlCandidate(
+            href,
+            finalUrl,
+            crawlOrigin,
+          );
+          if (!candidateResult.accepted) {
+            crawlCoverage.ignore(candidateResult, reportUrl);
+            continue;
+          }
+          const candidate = candidateResult.candidate;
+          if (
+            (scanMode === "public_audit" || robotsPolicy) &&
+            (stopPublicCrawl ||
+              !robotsPolicy ||
+              !isRobotsPathAllowed(
+                robotsPolicy,
+                new URL(candidate.navigationUrl),
+              ))
+          ) {
+            if (robotsPolicy && !stopPublicCrawl) {
+              crawlCoverage.markRobotsDisallowed(candidate, reportUrl);
+            }
+            continue;
+          }
+          if (
+            seen.has(visitKey(candidate.navigationUrl)) ||
+            pending.some(
+              (pendingTarget) =>
+                visitKey(pendingTarget.candidate.navigationUrl) ===
+                visitKey(candidate.navigationUrl),
+            )
+          ) {
+            crawlCoverage.discover(candidate, reportUrl);
+            continue;
+          }
+
+          if (observations.length + pending.length >= maxPages) {
+            crawlCoverage.markBudgetExceeded(candidate, reportUrl);
+            continue;
+          }
+
+          crawlCoverage.discover(candidate, reportUrl);
+          pending.push({
+            candidate,
+            sourcePageUrl: reportUrl,
+            depth: target.depth + 1,
+            fromSitemap: false,
+          });
+          sortCrawlQueue(pending);
+        }
+      }
+
+      if (timeBudgetReached || Date.now() >= scanDeadline) {
+        timeBudgetReached = true;
+        crawlCoverage.markTimeBudgetExceeded();
+      } else if (observations.length >= maxPages || pending.length > 0) {
+        crawlCoverage.markRemainingBudgetExceeded();
+      }
+      if (pendingNetworkCaptures.size > 0 && Date.now() < scanDeadline) {
+        await withinTimeout(
+          Promise.all([...pendingNetworkCaptures]),
+          Math.min(
+            networkCaptureTimeoutMs + 100,
+            Math.max(1, scanDeadline - Date.now()),
+          ),
+          "Pending network metadata collection timed out",
+        ).catch(() => {
+          networkCaptureFailureCount += pendingNetworkCaptures.size;
+        });
+      }
+      const requestBudgetExhausted =
+        scanMode === "public_audit" &&
+        (session.requestBudget?.().exhausted ?? false);
+      const crawl = crawlCoverage.coverage();
+      crawlLogger.info(
+        {
+          scanMode,
+          durationMs: crawl.durationMs,
+          pagesVisited: observations.length,
+          discoveredUrlCount: crawl.discoveredUrlCount,
+          robotsRestricted: crawl.robotsRestricted,
+          budgetReached: crawl.budgetReached,
+        },
+        "browser crawl completed",
+      );
+      const network = networkCollector.snapshot();
+      const performance = labSnapshots.flatMap(({ url, snapshot }) => {
+        const observedUrl = observeUrl(url);
+        if (!observedUrl) {
+          return [];
+        }
+        const observation = createLabPerformanceObservation({
+          url,
+          context: {
+            viewport: pageViewport(page),
+            userAgent: snapshot.userAgent,
+            measuredAt: new Date().toISOString(),
+            scanProfile: { maxPages, navigationTimeoutMs },
+            cacheState: "unknown",
+            engineVersion: snapshot.details
+              ? "scanner-v2-browser-2"
+              : "scanner-v2-browser-1",
+          },
+          timing: snapshot.timing,
+          snapshot,
+          collectionLimited: network.collection.truncated,
+          failedResources: network.failedRequests.filter(
+            (r) => r.pageUrl === observedUrl.displayUrl,
+          ),
+          resources: network.resources.filter(
+            (resource) => resource.pageUrl === observedUrl.displayUrl,
+          ),
+        });
+        return observation ? [observation] : [];
       });
-    }
-    const requestBudgetExhausted =
-      scanMode === "public_audit" &&
-      (session.requestBudget?.().exhausted ?? false);
-    const crawl = crawlCoverage.coverage();
-    crawlLogger.info(
-      {
-        scanMode,
-        durationMs: crawl.durationMs,
+      const seoSignals = [
+        ...seoPages.flatMap((pageObservation) => pageObservation.signals),
+        ...findDuplicateSeoTitles(seoPages),
+      ];
+      const performanceStatus = analyzerStatus(
+        performanceEligiblePageCount,
+        performance.length,
+      );
+      const seoStatus = analyzerStatus(seoEligiblePageCount, seoPages.length);
+      const seoAnalysisStatus =
+        seoStatus === "complete" &&
+        seoPages.some((page) => page.contentTruncated)
+          ? "partial"
+          : seoStatus;
+
+      return {
         pagesVisited: observations.length,
-        discoveredUrlCount: crawl.discoveredUrlCount,
-        robotsRestricted: crawl.robotsRestricted,
-        budgetReached: crawl.budgetReached,
-      },
-      "browser crawl completed",
-    );
-    const network = networkCollector.snapshot();
-    const performance = labSnapshots.flatMap(({ url, snapshot }) => {
-      const observedUrl = observeUrl(url);
-      if (!observedUrl) {
-        return [];
+        observations,
+        screenshot,
+        scannerV2: {
+          crawl,
+          network,
+          performance,
+          seo: { pages: seoPages, signals: seoSignals },
+          completeness: {
+            crawl: {
+              status:
+                analyzedSameOriginPageCount === 0
+                  ? "unavailable"
+                  : linkExtractionFailureCount > 0 ||
+                      crawl.budgetReached ||
+                      crawl.robotsRestricted ||
+                      crawl.robotsPolicyUnavailable ||
+                      crawl.timeBudgetReached ||
+                      requestBudgetExhausted
+                    ? "partial"
+                    : "complete",
+              linkExtractionFailureCount,
+            },
+            network: {
+              status:
+                analyzedSameOriginPageCount === 0
+                  ? "unavailable"
+                  : networkCaptureFailureCount > 0 ||
+                      network.collection.truncated ||
+                      requestBudgetExhausted
+                    ? "partial"
+                    : "complete",
+              captureFailureCount: networkCaptureFailureCount,
+            },
+            performance: {
+              status:
+                performanceStatus === "complete" &&
+                (!performanceObserverInstalled ||
+                  networkCaptureFailureCount > 0 ||
+                  network.collection.truncated ||
+                  requestBudgetExhausted ||
+                  performance.some(
+                    (p) =>
+                      p.measurement && p.measurement.coverage !== "observed",
+                  ))
+                  ? "partial"
+                  : performanceStatus,
+              eligiblePageCount: performanceEligiblePageCount,
+              observedPageCount: performance.length,
+              observerInstalled: performanceObserverInstalled,
+            },
+            seo: {
+              status: seoAnalysisStatus,
+              eligiblePageCount: seoEligiblePageCount,
+              observedPageCount: seoPages.length,
+            },
+          },
+        },
+      };
+    } catch (error) {
+      if (!isScanDeadlineError(error)) {
+        throw error;
       }
-      const observation = createLabPerformanceObservation({
-        url,
-        context: {
-          viewport: pageViewport(page),
-          userAgent: snapshot.userAgent,
-          measuredAt: new Date().toISOString(),
-          scanProfile: { maxPages, navigationTimeoutMs },
-          cacheState: "unknown",
-          engineVersion: snapshot.details
-            ? "scanner-v2-browser-2"
-            : "scanner-v2-browser-1",
-        },
-        timing: snapshot.timing,
-        snapshot,
-        collectionLimited: network.collection.truncated,
-        failedResources: network.failedRequests.filter(
-          (r) => r.pageUrl === observedUrl.displayUrl,
-        ),
-        resources: network.resources.filter(
-          (resource) => resource.pageUrl === observedUrl.displayUrl,
-        ),
-      });
-      return observation ? [observation] : [];
-    });
-    const seoSignals = [
-      ...seoPages.flatMap((pageObservation) => pageObservation.signals),
-      ...findDuplicateSeoTitles(seoPages),
-    ];
-    const performanceStatus = analyzerStatus(
-      performanceEligiblePageCount,
-      performance.length,
-    );
-    const seoStatus = analyzerStatus(seoEligiblePageCount, seoPages.length);
-    const seoAnalysisStatus =
-      seoStatus === "complete" && seoPages.some((page) => page.contentTruncated)
-        ? "partial"
-        : seoStatus;
-
-    return {
-      pagesVisited: observations.length,
-      observations,
-      screenshot,
-      scannerV2: {
-        crawl,
-        network,
-        performance,
-        seo: { pages: seoPages, signals: seoSignals },
-        completeness: {
-          crawl: {
-            status:
-              analyzedSameOriginPageCount === 0
-                ? "unavailable"
-                : linkExtractionFailureCount > 0 ||
-                    crawl.budgetReached ||
-                    crawl.robotsRestricted ||
-                    crawl.robotsPolicyUnavailable ||
-                    requestBudgetExhausted
-                  ? "partial"
-                  : "complete",
-            linkExtractionFailureCount,
-          },
-          network: {
-            status:
-              analyzedSameOriginPageCount === 0
-                ? "unavailable"
-                : networkCaptureFailureCount > 0 ||
-                    network.collection.truncated ||
-                    requestBudgetExhausted
-                  ? "partial"
-                  : "complete",
-            captureFailureCount: networkCaptureFailureCount,
-          },
-          performance: {
-            status:
-              performanceStatus === "complete" &&
-              (!performanceObserverInstalled ||
-                networkCaptureFailureCount > 0 ||
-                network.collection.truncated ||
-                requestBudgetExhausted ||
-                performance.some(
-                  (p) => p.measurement && p.measurement.coverage !== "observed",
-                ))
-                ? "partial"
-                : performanceStatus,
-            eligiblePageCount: performanceEligiblePageCount,
-            observedPageCount: performance.length,
-            observerInstalled: performanceObserverInstalled,
-          },
-          seo: {
-            status: seoAnalysisStatus,
-            eligiblePageCount: seoEligiblePageCount,
-            observedPageCount: seoPages.length,
+      crawlCoverage.markTimeBudgetExceeded();
+      const crawl = crawlCoverage.coverage();
+      return {
+        pagesVisited: observations.length,
+        observations,
+        screenshot,
+        scannerV2: {
+          crawl,
+          network: networkCollector.snapshot(),
+          performance: [],
+          seo: { pages: seoPages, signals: [] },
+          completeness: {
+            crawl: { status: "partial", linkExtractionFailureCount },
+            network: {
+              status: "partial",
+              captureFailureCount: networkCaptureFailureCount,
+            },
+            performance: {
+              status: "partial",
+              eligiblePageCount: performanceEligiblePageCount,
+              observedPageCount: 0,
+              observerInstalled: performanceObserverInstalled,
+            },
+            seo: {
+              status: "partial",
+              eligiblePageCount: seoEligiblePageCount,
+              observedPageCount: seoPages.length,
+            },
           },
         },
-      },
-    };
+      };
+    }
   } finally {
     await session.close();
   }

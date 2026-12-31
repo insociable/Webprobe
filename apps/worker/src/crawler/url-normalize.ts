@@ -94,13 +94,21 @@ export function canonicalizeCrawlUrl(rawUrl: string): string | null {
   const search = kept.toString();
   url.search = search ? `?${search}` : "";
 
-  if (url.pathname.length > 1 && url.pathname.endsWith("/")) {
-    url.pathname = url.pathname.replace(/\/+$/, "");
-  }
   if (!url.pathname) {
     url.pathname = "/";
   }
 
+  return url.toString();
+}
+
+/** Identity used only to dedupe visited pages: `/x` and `/x/` are the same visit. */
+export function crawlVisitKey(rawUrl: string): string | null {
+  const canonical = canonicalizeCrawlUrl(rawUrl);
+  if (!canonical) return null;
+  const url = new URL(canonical);
+  if (url.pathname.length > 1 && url.pathname.endsWith("/")) {
+    url.pathname = url.pathname.replace(/\/+$/, "");
+  }
   return url.toString();
 }
 

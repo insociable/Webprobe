@@ -182,4 +182,29 @@ describe("scanner v2 finding integration", () => {
     expect(serialized).not.toContain("example.com/private");
     expect(serialized).not.toContain("userAgent");
   });
+
+  it("persists per-URL failure reasons without dropping compact aggregates", () => {
+    const fixture = scannerV2Fixture();
+    fixture.crawl.urls = [
+      {
+        url: "https://example.com/missing",
+        urlKey: "missing",
+        origin: "https://example.com",
+        sourcePageUrls: ["https://example.com/"],
+        duplicateDiscoveryCount: 0,
+        state: "visited",
+        exclusionReason: null,
+        failureReason: "http-4xx",
+        finalUrl: "https://example.com/missing",
+        statusCode: 404,
+      },
+    ];
+    expect(summarizeScannerV2(fixture).crawl.pageFailures).toEqual([
+      {
+        url: "https://example.com/missing",
+        failureReason: "http-4xx",
+        statusCode: 404,
+      },
+    ]);
+  });
 });

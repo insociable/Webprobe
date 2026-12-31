@@ -14,7 +14,9 @@ describe("public crawler information page", () => {
     expect(html).toContain("WebProbe/0.1.0 (+https://webprobe.fr/robot)");
     expect(html).toContain("User-agent: WebProbe");
     expect(html).toContain("Disallow: /");
-    expect(html).toContain("github.com/insociable/Webprobe");
+    expect(html).toContain("politique de sécurité");
+    expect(html).toContain("GitHub");
+    expect(html).not.toContain("Aucune adresse e-mail publique");
     expect(html).not.toContain("@");
     expect(metadata.title).toBe("Robot d’exploration | WebProbe");
   });

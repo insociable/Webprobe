@@ -147,7 +147,7 @@ async function cleanup(organizationId: string) {
 describeDatabase("scan processor browser findings", () => {
   it("derives the browser policy from the persisted public audit mode", async () => {
     const fixture = await createFixture("public_audit");
-    fixture.payload.profile.maxPages = 20;
+    fixture.payload.profile.maxPages = 40;
     fixture.payload.profile.navigationTimeoutMs = 60_000;
     let receivedOptions:
       | { scanMode?: string; maxPages?: number; navigationTimeoutMs?: number }
@@ -170,7 +170,7 @@ describeDatabase("scan processor browser findings", () => {
       expect(result.status).toBe("completed");
       expect(receivedOptions).toMatchObject({
         scanMode: "public_audit",
-        maxPages: 15,
+        maxPages: 25,
         navigationTimeoutMs: 20_000,
       });
     } finally {

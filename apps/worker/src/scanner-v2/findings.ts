@@ -30,7 +30,13 @@ export type ScannerV2PersistentSummary = {
     budgetReached: boolean;
     robotsRestricted: boolean;
     robotsPolicyUnavailable: boolean;
+    timeBudgetReached?: boolean;
     durationMs?: number;
+    pageFailures?: Array<{
+      url: string;
+      failureReason: string;
+      statusCode: number | null;
+    }>;
   };
   network: {
     issueCount: number;
@@ -309,9 +315,21 @@ export function summarizeScannerV2(
       budgetReached: scannerV2.crawl.budgetReached,
       robotsRestricted: scannerV2.crawl.robotsRestricted,
       robotsPolicyUnavailable: scannerV2.crawl.robotsPolicyUnavailable,
+      ...(scannerV2.crawl.timeBudgetReached ? { timeBudgetReached: true } : {}),
       ...(typeof scannerV2.crawl.durationMs === "number"
         ? { durationMs: scannerV2.crawl.durationMs }
         : {}),
+      ...(() => {
+        const pageFailures = scannerV2.crawl.urls
+          .filter((entry) => entry.failureReason)
+          .slice(0, 60)
+          .map((entry) => ({
+            url: entry.url,
+            failureReason: entry.failureReason as string,
+            statusCode: entry.statusCode,
+          }));
+        return pageFailures.length > 0 ? { pageFailures } : {};
+      })(),
     },
     network: {
       issueCount: scannerV2.network.issues.length,

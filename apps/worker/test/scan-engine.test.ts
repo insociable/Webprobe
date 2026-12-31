@@ -12,15 +12,25 @@ import { ScopeGuard } from "../src/scan-engine/scope-guard.js";
 
 describe("server-resolved scan profiles", () => {
   it("keeps the V2 public and monitoring caps while separating deep audit", () => {
-    expect(resolveScanProfile("public_audit").budget.pages).toBe(15);
-    expect(resolveScanProfile("public_audit").budget.httpRequests).toBe(200);
+    expect(resolveScanProfile("public_audit").budget.pages).toBe(25);
+    expect(resolveScanProfile("public_audit").budget.httpRequests).toBe(350);
+    expect(resolveScanProfile("public_audit").budget.maxDurationMs).toBe(
+      180_000,
+    );
+    expect(resolveScanProfile("verified_monitoring").budget.pages).toBe(40);
+    expect(resolveScanProfile("verified_monitoring").budget.maxDurationMs).toBe(
+      300_000,
+    );
     expect(resolveScanProfile("verified_monitoring").navigationTimeoutMs).toBe(
       60_000,
     );
     expect(resolveScanProfile("verified_monitoring").allowActiveSafe).toBe(
       false,
     );
-    expect(resolveScanProfile("verified_deep_audit").budget.pages).toBe(40);
+    expect(resolveScanProfile("verified_deep_audit").budget.pages).toBe(60);
+    expect(resolveScanProfile("verified_deep_audit").budget.maxDurationMs).toBe(
+      420_000,
+    );
     expect(resolveScanProfile("verified_deep_audit").allowActiveSafe).toBe(
       true,
     );
@@ -40,13 +50,13 @@ describe("server-resolved scan profiles", () => {
     expect(
       resolveLegacyBrowserOptions("public_audit", requested),
     ).toMatchObject({
-      maxPages: 15,
+      maxPages: 25,
       navigationTimeoutMs: 20_000,
     });
     expect(
       resolveLegacyBrowserOptions("verified_monitoring", requested),
     ).toMatchObject({
-      maxPages: 20,
+      maxPages: 40,
       navigationTimeoutMs: 60_000,
     });
     expect(

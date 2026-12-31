@@ -21,6 +21,7 @@ import {
   crawlerUserAgent,
   DEFAULT_CRAWLER_USER_AGENT,
 } from "./crawler/identity.js";
+import { DEFAULT_MAX_DOCUMENT_BYTES } from "./crawler/config.js";
 import type { analyzeObservedPerformance } from "./scanner-v2/performance-analysis.js";
 import type { CookieConsentObservation } from "./scan-engine/cookie-consent-observation.js";
 
@@ -127,8 +128,8 @@ export type IsolatedBrowserSession = {
 
 const verifiedMonitoringMethods = new Set(["GET", "HEAD", "OPTIONS"]);
 const publicAuditMethods = new Set(["GET", "HEAD"]);
-const defaultPublicAuditMaxRequests = 200;
-const defaultPublicAuditMaxRequestsPerHostname = 80;
+const defaultPublicAuditMaxRequests = 350;
+const defaultPublicAuditMaxRequestsPerHostname = 140;
 
 export function browserUserAgent(): string {
   return crawlerUserAgent();
@@ -245,7 +246,7 @@ export async function createIsolatedBrowserSession(
     options.navigationTimeoutMs,
   );
   const maxPages = options.networkGuard
-    ? Math.max(1, Math.min(options.maxPages ?? 1, 40))
+    ? Math.max(1, Math.min(options.maxPages ?? 1, 60))
     : boundedMaxPages(options.maxPages);
   const maxRequests = boundedRequestLimit(
     options.maxRequests,
@@ -283,6 +284,7 @@ export async function createIsolatedBrowserSession(
           }
         : {}),
       connectTimeoutMs: Math.min(navigationTimeoutMs, 10_000),
+      maxHttpResponseBytes: DEFAULT_MAX_DOCUMENT_BYTES,
       maxTunnelDurationMs: Math.min(
         Math.max(navigationTimeoutMs * 2, 15_000),
         120_000,

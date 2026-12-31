@@ -94,26 +94,28 @@ Disallow: /`}
         <section className="mt-10">
           <h2 className="text-xl font-semibold">Contact</h2>
           <p className="mt-3 leading-7 text-[var(--muted-strong)]">
-            Aucune adresse e-mail publique n’est publiée dans le code actuel du
-            service. Pour signaler un abus ou une question sur le robot,
-            utilisez le canal privé indiqué dans la politique de sécurité du
-            dépôt, ou les{" "}
+            Pour une question sur le robot, un blocage ou un signalement,
+            écrivez via le canal privé décrit dans la{" "}
+            <a
+              href="https://github.com/insociable/Webprobe/blob/main/SECURITY.md"
+              className="underline"
+            >
+              politique de sécurité
+            </a>
             {showLegalPages ? (
-              <Link href="/mentions-legales" className="underline">
-                mentions légales
-              </Link>
-            ) : (
-              "mentions légales lorsqu’elles sont publiées"
-            )}
-            .
-          </p>
-          <p className="mt-3 leading-7 text-[var(--muted-strong)]">
-            Dépôt :{" "}
+              <>
+                , ou consultez les{" "}
+                <Link href="/mentions-legales" className="underline">
+                  mentions légales
+                </Link>
+              </>
+            ) : null}
+            . Le code source du service est disponible sur{" "}
             <a
               href="https://github.com/insociable/Webprobe"
               className="underline"
             >
-              github.com/insociable/Webprobe
+              GitHub
             </a>
             .
           </p>

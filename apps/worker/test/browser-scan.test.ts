@@ -26,7 +26,7 @@ describe("browser crawl", () => {
         "https://example.com/start",
         "https://example.com",
       ),
-    ).toBe("https://example.com/next?token=secret");
+    ).toBe("https://example.com/next/?token=secret");
 
     expect(
       normalizeInternalLink(
@@ -919,11 +919,11 @@ describe("browser crawl", () => {
     expect(result.scannerV2.seo.pages).toHaveLength(0);
   });
 
-  it("caps direct public audit callers at 15 pages and 20 second navigation", async () => {
+  it("caps direct public audit callers at 25 pages and 20 second navigation", async () => {
     let currentUrl = "about:blank";
     let requestedNavigationTimeoutMs: number | undefined;
     const rootLinks = Array.from(
-      { length: 20 },
+      { length: 30 },
       (_, index) => "https://example.com/page-" + (index + 1),
     );
     const fakePage = {
@@ -949,7 +949,7 @@ describe("browser crawl", () => {
     const result = await runBrowserScan("https://example.com/", {
       resolver: publicResolver,
       scanMode: "public_audit",
-      maxPages: 20,
+      maxPages: 40,
       navigationTimeoutMs: 60_000,
       checkAccessibility: false,
       loadRobotsPolicy: async () => ({
@@ -969,7 +969,7 @@ describe("browser crawl", () => {
     });
 
     expect(requestedNavigationTimeoutMs).toBe(20_000);
-    expect(result.pagesVisited).toBe(15);
+    expect(result.pagesVisited).toBe(25);
     expect(result.scannerV2.crawl.budgetReached).toBe(true);
   });
 
@@ -1003,7 +1003,12 @@ describe("browser crawl", () => {
           }) as unknown as IsolatedBrowserSession,
         analyzeAccessibility: async () => new Promise(() => undefined),
       }),
-    ).rejects.toThrow("Browser scan deadline exceeded");
+    ).resolves.toMatchObject({
+      scannerV2: {
+        crawl: { timeBudgetReached: true },
+        completeness: { crawl: { status: "partial" } },
+      },
+    });
     expect(closed).toBe(true);
   });
 
@@ -1053,5 +1058,111 @@ describe("browser crawl", () => {
       statusCode: 404,
       failureReason: "http-4xx",
     });
+  });
+
+  it("honours Disallow: /prive/ against the original trailing-slash path", async () => {
+    let currentUrl = "about:blank";
+    const fakePage = {
+      on: () => fakePage,
+      goto: async (url: string) => {
+        currentUrl = url;
+        return { status: () => 200 } as unknown as Response;
+      },
+      url: () => currentUrl,
+      waitForTimeout: async () => undefined,
+      locator: () => ({
+        evaluateAll: async (callback: (anchors: unknown[]) => string[]) =>
+          callback(
+            currentUrl === "https://example.com/"
+              ? [{ href: "https://example.com/prive/" }]
+              : [],
+          ),
+      }),
+    } as unknown as Page;
+
+    const result = await runBrowserScan("https://example.com/", {
+      resolver: publicResolver,
+      scanMode: "public_audit",
+      maxPages: 3,
+      checkAccessibility: false,
+      crawlDelayMs: 0,
+      loadRobotsPolicy: async () => ({
+        policy: {
+          rules: [{ directive: "disallow", pattern: "/prive/" }],
+          sitemaps: [],
+        },
+        unavailable: false,
+      }),
+      createSession: async () =>
+        ({
+          browser: {},
+          context: { newPage: async () => fakePage },
+          proxy: {},
+          pageCount: () => 1,
+          close: async () => undefined,
+        }) as unknown as IsolatedBrowserSession,
+    });
+
+    expect(result.observations.map((item) => item.url)).toEqual([
+      "https://example.com/",
+    ]);
+    expect(result.scannerV2.crawl.urls).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          url: "https://example.com/prive/",
+          exclusionReason: "robots-disallowed",
+          failureReason: "robots-blocked",
+        }),
+      ]),
+    );
+  });
+
+  it("stops cleanly when Crawl-delay cannot fit in the remaining scan budget", async () => {
+    let currentUrl = "about:blank";
+    const fakePage = {
+      on: () => fakePage,
+      goto: async (url: string) => {
+        currentUrl = url;
+        return { status: () => 200 } as unknown as Response;
+      },
+      url: () => currentUrl,
+      waitForTimeout: async () => undefined,
+      locator: () => ({
+        evaluateAll: async (callback: (anchors: unknown[]) => string[]) =>
+          callback(
+            currentUrl === "https://example.com/"
+              ? [{ href: "https://example.com/next" }]
+              : [],
+          ),
+      }),
+    } as unknown as Page;
+
+    const started = Date.now();
+    const result = await runBrowserScan("https://example.com/", {
+      resolver: publicResolver,
+      scanMode: "public_audit",
+      maxPages: 3,
+      scanTimeoutMs: 1_500,
+      checkAccessibility: false,
+      crawlDelayMs: 0,
+      loadSitemapUrls: async () => [],
+      loadRobotsPolicy: async () => ({
+        policy: { rules: [], sitemaps: [], crawlDelayMs: 10_000 },
+        unavailable: false,
+      }),
+      createSession: async () =>
+        ({
+          browser: {},
+          context: { newPage: async () => fakePage },
+          proxy: {},
+          pageCount: () => 1,
+          close: async () => undefined,
+        }) as unknown as IsolatedBrowserSession,
+    });
+
+    expect(Date.now() - started).toBeLessThan(5_000);
+    expect(result.pagesVisited).toBe(1);
+    expect(result.scannerV2.crawl.timeBudgetReached).toBe(true);
+    expect(result.scannerV2.completeness.crawl.status).toBe("partial");
   });
 });

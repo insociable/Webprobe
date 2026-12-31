@@ -1,11 +1,9 @@
+import { Readable } from "node:stream";
 import { describe, expect, it } from "vitest";
 import type { DnsResolver } from "@agency-saas/security";
-import {
-  fetchBoundedBytesResource,
-  probeHttpTarget,
-  type HttpRequester,
-} from "../src/http-probe.js";
+import { probeHttpTarget, type HttpRequester } from "../src/http-probe.js";
 import { runBrowserScan } from "../src/browser-scan.js";
+import { readBoundedStream } from "../src/crawler/bounded-stream.js";
 
 const publicResolver: DnsResolver = async (hostname) => {
   if (hostname === "internal.example") {
@@ -89,12 +87,14 @@ describe("scan safety boundaries", () => {
     });
   });
 
-  it("rejects oversized text responses used for robots and sitemaps", async () => {
+  it("rejects oversized bodies while streaming, without relying on Content-Length", async () => {
+    const stream = Readable.from([Buffer.alloc(12, 97), Buffer.alloc(12, 98)]);
+    await expect(readBoundedStream(stream, 16)).rejects.toMatchObject({
+      code: "ERR_RESPONSE_TOO_LARGE",
+    });
     await expect(
-      fetchBoundedBytesResource("http://127.0.0.1/sitemap.xml", {
-        maxBytes: 16,
-      }),
-    ).rejects.toMatchObject({ code: "non-public-ip" });
+      readBoundedStream(Readable.from([Buffer.from("ok")]), 16),
+    ).resolves.toEqual(Buffer.from("ok"));
   });
 
   it("honours the total browser scan time budget", async () => {
@@ -126,6 +126,8 @@ describe("scan safety boundaries", () => {
           }) as never,
         analyzeAccessibility: async () => new Promise(() => undefined),
       }),
-    ).rejects.toThrow("Browser scan deadline exceeded");
+    ).resolves.toMatchObject({
+      scannerV2: { crawl: { timeBudgetReached: true } },
+    });
   });
 });

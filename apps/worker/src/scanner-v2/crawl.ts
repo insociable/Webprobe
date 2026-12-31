@@ -13,7 +13,8 @@ export type CrawlExclusionReason =
   | "duplicate"
   | "page-budget"
   | "robots-disallowed"
-  | "non-html";
+  | "non-html"
+  | "time-budget";
 
 export type CrawlCandidate = ObservedUrl & {
   navigationUrl: string;
@@ -65,6 +66,7 @@ export type CrawlCoverage = {
   malformedUrlCount: number;
   robotsRestricted: boolean;
   robotsPolicyUnavailable: boolean;
+  timeBudgetReached?: boolean;
   durationMs?: number;
 };
 
@@ -128,6 +130,7 @@ export class CrawlCoverageTracker {
   private reachedBudget = false;
   private robotsRestricted = false;
   private robotsPolicyUnavailable = false;
+  private timeBudgetReached = false;
 
   constructor(
     private readonly maxPages: number,
@@ -224,6 +227,16 @@ export class CrawlCoverageTracker {
         entry.state = "not-visited";
         entry.exclusionReason = "page-budget";
         this.reachedBudget = true;
+      }
+    }
+  }
+
+  markTimeBudgetExceeded(): void {
+    this.timeBudgetReached = true;
+    for (const entry of this.entries.values()) {
+      if (entry.state === "queued") {
+        entry.state = "not-visited";
+        entry.exclusionReason = "time-budget";
       }
     }
   }
@@ -328,6 +341,7 @@ export class CrawlCoverageTracker {
       malformedUrlCount: this.malformedUrlCount,
       robotsRestricted: this.robotsRestricted,
       robotsPolicyUnavailable: this.robotsPolicyUnavailable,
+      timeBudgetReached: this.timeBudgetReached,
       durationMs: Math.max(0, Date.now() - this.startedAt),
     };
   }
