@@ -335,6 +335,14 @@ export default async function ScanPage({
           </div>
           <div className="flex flex-wrap items-center gap-3">
             {details.scan.status === "completed" ? <PrintReportButton /> : null}
+            {details.scan.status === "completed" ? (
+              <a
+                href={`/api/organizations/${organizationId}/sites/${siteId}/scans/${scanId}/export`}
+                className="am-button-secondary no-print"
+              >
+                Exporter les constats en CSV
+              </a>
+            ) : null}
             <span className="inline-flex items-center gap-2 rounded-md border border-[#33405a] bg-[#101622] px-3 py-2 font-mono text-[10px] uppercase tracking-[0.12em] text-[#aeb8ca]">
               {pending ? (
                 <span className="size-1.5 animate-pulse rounded-sm bg-[#39c7ff]" />

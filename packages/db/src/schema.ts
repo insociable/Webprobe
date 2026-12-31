@@ -1589,3 +1589,93 @@ export const stripeCustomerCleanupTasks = pgTable(
     ),
   ],
 );
+
+export const organizationInvitations = pgTable(
+  "organization_invitations",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    organizationId: uuid("organization_id")
+      .notNull()
+      .references(() => organizations.id, { onDelete: "cascade" }),
+    email: text("email").notNull(),
+    role: organizationRole("role").notNull(),
+    tokenHash: text("token_hash").notNull(),
+    invitedByUserId: uuid("invited_by_user_id").references(() => users.id, {
+      onDelete: "set null",
+    }),
+    expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
+    acceptedAt: timestamp("accepted_at", { withTimezone: true }),
+    revokedAt: timestamp("revoked_at", { withTimezone: true }),
+    lastSentAt: timestamp("last_sent_at", { withTimezone: true })
+      .defaultNow()
+      .notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true })
+      .defaultNow()
+      .notNull(),
+  },
+  (table) => [
+    uniqueIndex("organization_invitations_token_hash_unique").on(
+      table.tokenHash,
+    ),
+    uniqueIndex("organization_invitations_pending_org_email_unique")
+      .on(table.organizationId, table.email)
+      .where(sql`${table.acceptedAt} is null and ${table.revokedAt} is null`),
+    index("organization_invitations_org_idx").on(table.organizationId),
+    index("organization_invitations_email_idx").on(table.email),
+    check(
+      "organization_invitations_email_normalized",
+      sql`${table.email} = lower(btrim(${table.email}))`,
+    ),
+    check(
+      "organization_invitations_token_hash_valid",
+      sql`${table.tokenHash} ~ '^[a-f0-9]{64}$'`,
+    ),
+    check(
+      "organization_invitations_status_exclusive",
+      sql`${table.acceptedAt} is null or ${table.revokedAt} is null`,
+    ),
+    check(
+      "organization_invitations_expiry_after_created",
+      sql`${table.expiresAt} > ${table.createdAt}`,
+    ),
+  ],
+);
+
+// Survives invitation lifecycle. Stores hashes, never raw emails or tokens.
+export const organizationAudit = pgTable(
+  "organization_audit",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    organizationId: uuid("organization_id").notNull(),
+    eventType: text("event_type").notNull(),
+    actorUserIdHash: text("actor_user_id_hash").notNull(),
+    subjectHash: text("subject_hash"),
+    result: text("result").notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true })
+      .defaultNow()
+      .notNull(),
+  },
+  (table) => [
+    index("organization_audit_org_created_idx").on(
+      table.organizationId,
+      table.createdAt,
+      table.id,
+    ),
+    check(
+      "organization_audit_event_type",
+      sql`${table.eventType} in ('invite', 'resend', 'revoke', 'accept', 'role_change', 'remove')`,
+    ),
+    check(
+      "organization_audit_result",
+      sql`${table.result} in ('success', 'refused', 'failed')`,
+    ),
+    check(
+      "organization_audit_actor_user_id_hash",
+      sql`${table.actorUserIdHash} ~ '^[a-f0-9]{64}$'`,
+    ),
+    check(
+      "organization_audit_subject_hash",
+      sql`${table.subjectHash} is null or ${table.subjectHash} ~ '^[a-f0-9]{64}$'`,
+    ),
+  ],
+);

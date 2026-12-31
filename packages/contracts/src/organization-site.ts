@@ -20,6 +20,19 @@ export const OrganizationReadSchema = z.object({
   updatedAt: z.string().datetime(),
 });
 
+export const OrganizationRoleSchema = z.enum(["owner", "admin", "member"]);
+export type OrganizationRole = z.infer<typeof OrganizationRoleSchema>;
+
+export const OrganizationInviteEmailSchema = z
+  .string()
+  .trim()
+  .toLowerCase()
+  .email()
+  .max(254);
+
+export const OrganizationInvitationIdSchema = z.string().uuid();
+export const MembershipIdSchema = z.string().uuid();
+
 export type OrganizationCreate = z.infer<typeof OrganizationCreateSchema>;
 export type OrganizationRead = z.infer<typeof OrganizationReadSchema>;
 

@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { ProductMark } from "@/components/product-mark";
 import { authClient } from "@/lib/auth-client";
+import { safeInternalPath } from "@/lib/safe-internal-path";
 
 type Step = "email" | "otp";
 
@@ -77,10 +78,10 @@ export function SignInClient({
       return;
     }
 
+    const params = new URLSearchParams(window.location.search);
+    const suite = safeInternalPath(params.get("suite"));
     router.replace(
-      new URLSearchParams(window.location.search).get("offre") === "pro"
-        ? "/abonnement"
-        : "/dashboard",
+      suite ?? (params.get("offre") === "pro" ? "/abonnement" : "/dashboard"),
     );
     router.refresh();
   }
