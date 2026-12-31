@@ -207,4 +207,52 @@ describe("scanner v2 finding integration", () => {
       },
     ]);
   });
+
+  it("drops non-HTML failures and ranks timeouts ahead of robots blocks", () => {
+    const fixture = scannerV2Fixture();
+    fixture.crawl.urls = [
+      {
+        url: "https://example.com/app.js",
+        urlKey: "js",
+        origin: "https://example.com",
+        sourcePageUrls: [],
+        duplicateDiscoveryCount: 0,
+        state: "ignored",
+        exclusionReason: "non-html",
+        failureReason: "non-html",
+        finalUrl: null,
+        statusCode: null,
+      },
+      {
+        url: "https://example.com/prive/",
+        urlKey: "prive",
+        origin: "https://example.com",
+        sourcePageUrls: [],
+        duplicateDiscoveryCount: 0,
+        state: "not-visited",
+        exclusionReason: "robots-disallowed",
+        failureReason: "robots-blocked",
+        finalUrl: null,
+        statusCode: null,
+      },
+      {
+        url: `https://example.com/${"a".repeat(3_000)}`,
+        urlKey: "slow",
+        origin: "https://example.com",
+        sourcePageUrls: [],
+        duplicateDiscoveryCount: 0,
+        state: "navigation-failed",
+        exclusionReason: null,
+        failureReason: "timeout",
+        finalUrl: null,
+        statusCode: null,
+      },
+    ];
+    const failures = summarizeScannerV2(fixture).crawl.pageFailures ?? [];
+    expect(failures.map((item) => item.failureReason)).toEqual([
+      "timeout",
+      "robots-blocked",
+    ]);
+    expect(failures[0]?.url.length).toBe(2_048);
+  });
 });

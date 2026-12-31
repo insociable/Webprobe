@@ -110,14 +110,27 @@ export class HostPolitenessGate {
       });
     }
     state.active += 1;
-    const waitMs = Math.max(0, state.lastStartedAt + this.delayMs - this.now());
-    if (waitMs > 0) {
-      await sleepCappedByDeadline(waitMs, this.deadline, this.sleep, this.now);
+    try {
+      const waitMs = Math.max(
+        0,
+        state.lastStartedAt + this.delayMs - this.now(),
+      );
+      if (waitMs > 0) {
+        await sleepCappedByDeadline(
+          waitMs,
+          this.deadline,
+          this.sleep,
+          this.now,
+        );
+      }
+      if (this.deadline !== undefined && this.now() >= this.deadline) {
+        throw new ScanDeadlineError();
+      }
+      state.lastStartedAt = this.now();
+    } catch (error) {
+      this.release(host);
+      throw error;
     }
-    if (this.deadline !== undefined && this.now() >= this.deadline) {
-      throw new ScanDeadlineError();
-    }
-    state.lastStartedAt = this.now();
   }
 
   private release(host: string): void {

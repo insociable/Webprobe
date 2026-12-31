@@ -1165,4 +1165,81 @@ describe("browser crawl", () => {
     expect(result.scannerV2.crawl.timeBudgetReached).toBe(true);
     expect(result.scannerV2.completeness.crawl.status).toBe("partial");
   });
+
+  it("rechecks robots on the final redirected URL and discards a disallowed page", async () => {
+    let currentUrl = "about:blank";
+    const fakePage = {
+      on: () => fakePage,
+      goto: async () => {
+        currentUrl = "https://example.com/prive/";
+        return { status: () => 200 } as unknown as Response;
+      },
+      url: () => currentUrl,
+      waitForTimeout: async () => undefined,
+      locator: () => ({ evaluateAll: async () => [] }),
+    } as unknown as Page;
+
+    const result = await runBrowserScan("https://example.com/go", {
+      resolver: publicResolver,
+      scanMode: "public_audit",
+      checkAccessibility: false,
+      crawlDelayMs: 0,
+      loadRobotsPolicy: async () => ({
+        policy: {
+          rules: [{ directive: "disallow", pattern: "/prive/" }],
+          sitemaps: [],
+        },
+        unavailable: false,
+      }),
+      createSession: async () =>
+        ({
+          browser: {},
+          context: { newPage: async () => fakePage },
+          proxy: {},
+          pageCount: () => 1,
+          close: async () => undefined,
+        }) as unknown as IsolatedBrowserSession,
+    });
+
+    expect(result.pagesVisited).toBe(0);
+    expect(result.scannerV2.crawl.robotsRestricted).toBe(true);
+  });
+
+  it("stops measuring an oversized document when the scan deadline expires", async () => {
+    let currentUrl = "about:blank";
+    const fakePage = {
+      on: () => fakePage,
+      goto: async (url: string) => {
+        currentUrl = url;
+        return {
+          status: () => 200,
+          headers: () => ({}),
+          body: () => new Promise(() => undefined),
+        } as unknown as Response;
+      },
+      url: () => currentUrl,
+      waitForTimeout: async () => undefined,
+      locator: () => ({ evaluateAll: async () => [] }),
+    } as unknown as Page;
+
+    const started = Date.now();
+    const result = await runBrowserScan("https://example.com/", {
+      resolver: publicResolver,
+      scanTimeoutMs: 200,
+      checkAccessibility: false,
+      crawlDelayMs: 0,
+      loadSitemapUrls: async () => [],
+      createSession: async () =>
+        ({
+          browser: {},
+          context: { newPage: async () => fakePage },
+          proxy: {},
+          pageCount: () => 1,
+          close: async () => undefined,
+        }) as unknown as IsolatedBrowserSession,
+    });
+
+    expect(Date.now() - started).toBeLessThan(2_000);
+    expect(result.scannerV2.crawl.timeBudgetReached).toBe(true);
+  });
 });

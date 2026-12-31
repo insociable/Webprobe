@@ -36,6 +36,10 @@ import {
 } from "./crawler/politeness.js";
 import { collectSitemapPageUrls } from "./crawler/sitemap.js";
 import {
+  watchMainDocumentSize,
+  type DocumentSizeGuard,
+} from "./crawler/document-size-guard.js";
+import {
   canonicalizeCrawlUrl,
   crawlPathDepth,
   crawlVisitKey,
@@ -783,8 +787,14 @@ export async function runBrowserScan(
     ...(requestPolicy ? { requestPolicy } : {}),
   });
 
+  let documentSizeGuard: DocumentSizeGuard = {
+    exceeded: () => false,
+    receivedBytes: () => 0,
+    close: async () => undefined,
+  };
   try {
     const page = await session.context.newPage();
+    documentSizeGuard = await watchMainDocumentSize(page);
     const pending: CrawlTarget[] = [
       {
         candidate: initialCandidate,
@@ -993,6 +1003,46 @@ export async function runBrowserScan(
 
         activePageUrl = finalUrl;
         if (
+          validatedFinal.url.origin !== crawlOrigin &&
+          !robotsPolicies.has(validatedFinal.url.origin)
+        ) {
+          const redirectedPolicy = await robotsLoader(
+            validatedFinal.url.origin,
+            scanDeadline,
+            userAgent,
+          );
+          if (redirectedPolicy.policy && !redirectedPolicy.unavailable) {
+            robotsPolicies.set(
+              validatedFinal.url.origin,
+              redirectedPolicy.policy,
+            );
+            if (scanMode === "public_audit" || robotsPolicy) {
+              robotsPolicy = redirectedPolicy.policy;
+            }
+          } else if (scanMode === "public_audit") {
+            crawlCoverage.markRobotsPolicyUnavailable();
+            stopPublicCrawl = true;
+          }
+        }
+        const robotsForFinal =
+          robotsPolicies.get(validatedFinal.url.origin) ?? robotsPolicy;
+        if (
+          robotsForFinal &&
+          !isRobotsPathAllowed(robotsForFinal, validatedFinal.url)
+        ) {
+          crawlCoverage.markRobotsDisallowed(target.candidate, reportUrl);
+          crawlCoverage.markVisited(target.candidate, {
+            finalUrl,
+            statusCode,
+            navigationFailed: false,
+            failureReason: "robots-blocked",
+          });
+          if (!target.sourcePageUrl && scanMode === "public_audit") {
+            return publicAuditNoNavigationResult(crawlCoverage, crawlOrigin);
+          }
+          continue;
+        }
+        if (
           !target.sourcePageUrl &&
           validatedFinal.url.origin !== crawlOrigin
         ) {
@@ -1027,8 +1077,14 @@ export async function runBrowserScan(
         const declaredBytes = contentLengthHeader
           ? Number(contentLengthHeader)
           : null;
-        const streamedBytes = await measureDocumentBytes(response);
+        const streamedBytes = await withinTimeout(
+          measureDocumentBytes(response),
+          remainingScanTime(scanDeadline),
+          "Browser scan deadline exceeded",
+        );
         const tooLarge =
+          documentSizeGuard.exceeded() ||
+          documentSizeGuard.receivedBytes() > DEFAULT_MAX_DOCUMENT_BYTES ||
           (declaredBytes !== null &&
             Number.isFinite(declaredBytes) &&
             declaredBytes > DEFAULT_MAX_DOCUMENT_BYTES) ||
@@ -1356,6 +1412,7 @@ export async function runBrowserScan(
       };
     }
   } finally {
+    await documentSizeGuard.close();
     await session.close();
   }
 }

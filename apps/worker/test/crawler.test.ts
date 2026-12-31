@@ -42,9 +42,14 @@ describe("crawler identity and caps", () => {
     expect(resolveScanProfile("public_audit").budget.pages).toBe(25);
     expect(
       resolvePageCap("public_audit", {
-        WEBPROBE_MAX_PAGES_PUBLIC_AUDIT: "25",
+        WEBPROBE_MAX_PAGES_PUBLIC_AUDIT: "30",
       }),
-    ).toBe(25);
+    ).toBe(30);
+    expect(
+      resolvePageCap("verified_monitoring", {
+        WEBPROBE_MAX_PAGES_VERIFIED_MONITORING: "250",
+      }),
+    ).toBe(100);
   });
 
   it("defaults crawl delay to 750 ms outside tests", () => {
@@ -101,6 +106,27 @@ describe("politeness", () => {
   it("caps Retry-After", () => {
     expect(parseRetryAfterMs("2")).toBe(2_000);
     expect(parseRetryAfterMs("120")).toBe(10_000);
+  });
+
+  it("releases the host slot when acquire hits the deadline", async () => {
+    let now = 1_000;
+    const gate = new HostPolitenessGate({
+      delayMs: 500,
+      concurrency: 1,
+      deadline: 1_200,
+      now: () => now,
+      sleep: async (ms) => {
+        now += ms;
+      },
+    });
+    await gate.schedule("example.com", async () => undefined);
+    await expect(
+      gate.schedule("example.com", async () => undefined),
+    ).rejects.toThrow("Browser scan deadline exceeded");
+    gate.setDeadline(10_000);
+    await expect(gate.schedule("example.com", async () => "ok")).resolves.toBe(
+      "ok",
+    );
   });
 });
 

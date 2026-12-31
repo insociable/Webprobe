@@ -94,30 +94,21 @@ Disallow: /`}
         <section className="mt-10">
           <h2 className="text-xl font-semibold">Contact</h2>
           <p className="mt-3 leading-7 text-[var(--muted-strong)]">
-            Pour une question sur le robot, un blocage ou un signalement,
-            écrivez via le canal privé décrit dans la{" "}
-            <a
-              href="https://github.com/insociable/Webprobe/blob/main/SECURITY.md"
-              className="underline"
-            >
-              politique de sécurité
-            </a>
+            Pour empêcher WebProbe de parcourir votre site, ajoutez une règle
+            robots.txt pour le jeton <code>WebProbe</code>, par exemple{" "}
+            <code>Disallow: /</code>.
             {showLegalPages ? (
               <>
-                , ou consultez les{" "}
+                {" "}
+                Pour une question, utilisez l’adresse indiquée dans les{" "}
                 <Link href="/mentions-legales" className="underline">
                   mentions légales
                 </Link>
+                .
               </>
-            ) : null}
-            . Le code source du service est disponible sur{" "}
-            <a
-              href="https://github.com/insociable/Webprobe"
-              className="underline"
-            >
-              GitHub
-            </a>
-            .
+            ) : (
+              " Aucune adresse de contact publique n’est encore publiée sur le site."
+            )}
           </p>
         </section>
       </main>

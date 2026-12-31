@@ -46,7 +46,7 @@ export function resolvePageCap(
     env[PAGE_CAP_ENV[mode]],
     DEFAULT_PAGE_CAPS[mode],
     1,
-    200,
+    100,
   );
 }
 

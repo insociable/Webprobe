@@ -320,11 +320,28 @@ export function summarizeScannerV2(
         ? { durationMs: scannerV2.crawl.durationMs }
         : {}),
       ...(() => {
+        const rank: Record<string, number> = {
+          timeout: 0,
+          "http-5xx": 1,
+          "http-4xx": 2,
+          "too-large": 3,
+          "robots-blocked": 4,
+          "navigation-failed": 5,
+        };
         const pageFailures = scannerV2.crawl.urls
-          .filter((entry) => entry.failureReason)
+          .filter(
+            (entry) =>
+              entry.failureReason && entry.failureReason !== "non-html",
+          )
+          .sort((left, right) => {
+            const leftRank = rank[left.failureReason ?? ""] ?? 9;
+            const rightRank = rank[right.failureReason ?? ""] ?? 9;
+            if (leftRank !== rightRank) return leftRank - rightRank;
+            return left.url.localeCompare(right.url);
+          })
           .slice(0, 60)
           .map((entry) => ({
-            url: entry.url,
+            url: entry.url.slice(0, 2_048),
             failureReason: entry.failureReason as string,
             statusCode: entry.statusCode,
           }));
