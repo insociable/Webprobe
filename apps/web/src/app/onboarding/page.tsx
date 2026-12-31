@@ -2,7 +2,10 @@ import { redirect } from "next/navigation";
 import { WorkspaceShell } from "@/components/product-shell";
 import { requireCurrentSession } from "@/lib/current-session";
 import { getUserMemberships } from "@/lib/membership-context";
+import { listPendingInvitationsForEmail } from "@/lib/organization-invitations";
+import { organizationRoleLabel } from "@/lib/organization-permissions";
 import { OrganizationForm } from "./organization-form";
+import { PendingInvitations } from "./pending-invitations";
 
 export default async function OnboardingPage({
   searchParams,
@@ -17,6 +20,9 @@ export default async function OnboardingPage({
     redirect(showPlans ? "/abonnement" : "/dashboard");
   }
 
+  const pendingInvitations = await listPendingInvitationsForEmail(
+    session.user.email,
+  );
   const emailFallbackName = session.user.email.split("@")[0] ?? "";
   const initialDisplayName =
     session.user.name.trim().toLowerCase() ===
@@ -38,6 +44,14 @@ export default async function OnboardingPage({
           d’ajouter l’adresse de votre site.
         </p>
       </section>
+
+      <PendingInvitations
+        invitations={pendingInvitations.map((invitation) => ({
+          id: invitation.id,
+          organizationName: invitation.organizationName,
+          roleLabel: organizationRoleLabel(invitation.role),
+        }))}
+      />
 
       <section className="am-panel mt-10 max-w-3xl p-6 sm:p-8">
         <div className="grid gap-6 sm:grid-cols-[150px_1fr]">

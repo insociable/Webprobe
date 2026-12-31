@@ -22,6 +22,7 @@ const navigation = [
     label: "Mes sites",
     tone: "bg-[#51d3a5]",
   },
+  { href: "/equipe", label: "Équipe", tone: "bg-[#7ee0c3]" },
   { href: "/abonnement", label: "Mon offre", tone: "bg-[#c6a7ff]" },
   { href: "/guide", label: "Guide", tone: "bg-[#39c7ff]" },
   { href: "/help", label: "FAQ / Aide", tone: "bg-[#ffb45f]" },
