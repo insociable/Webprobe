@@ -33,4 +33,29 @@ describe("report coverage details", () => {
     expect(html).toContain("Erreur HTTP 4xx");
     expect(html).toContain("https://example.com/missing");
   });
+
+  it("explains a start page that exceeded the size limit", () => {
+    const html = renderToStaticMarkup(
+      <ReportCoverageDetails
+        summary={{
+          scannerV2: {
+            crawl: {
+              startDocumentTooLarge: true,
+              pageFailures: [
+                {
+                  url: "https://example.com/",
+                  failureReason: "too-large",
+                  statusCode: null,
+                },
+              ],
+            },
+          },
+        }}
+      />,
+    );
+    expect(html).toContain(
+      "La page de départ dépasse la taille maximale autorisée",
+    );
+    expect(html).toContain("Page trop volumineuse");
+  });
 });

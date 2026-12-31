@@ -25,7 +25,11 @@ import {
   resolveHostConcurrency,
 } from "./crawler/config.js";
 import { crawlerRobotsToken } from "./crawler/identity.js";
-import { classifyPageFailure, isTimeoutError } from "./crawler/page-errors.js";
+import {
+  classifyPageFailure,
+  isDocumentTooLargeError,
+  isTimeoutError,
+} from "./crawler/page-errors.js";
 import {
   HostPolitenessGate,
   isRetryableStatus,
@@ -36,6 +40,7 @@ import {
 } from "./crawler/politeness.js";
 import { collectSitemapPageUrls } from "./crawler/sitemap.js";
 import {
+  DocumentTooLargeError,
   watchMainDocumentSize,
   type DocumentSizeGuard,
 } from "./crawler/document-size-guard.js";
@@ -790,6 +795,8 @@ export async function runBrowserScan(
   let documentSizeGuard: DocumentSizeGuard = {
     exceeded: () => false,
     receivedBytes: () => 0,
+    beginNavigation: () => 0,
+    waitUntilExceeded: () => new Promise(() => undefined),
     close: async () => undefined,
   };
   try {
@@ -926,17 +933,26 @@ export async function runBrowserScan(
             async () => {
               let lastError: unknown;
               for (let attempt = 0; attempt <= 2; attempt += 1) {
+                const navigationGeneration =
+                  documentSizeGuard.beginNavigation();
                 try {
-                  const navigation = await page.goto(
-                    target.candidate.navigationUrl,
-                    {
+                  const navigation = await Promise.race([
+                    page.goto(target.candidate.navigationUrl, {
                       waitUntil: "domcontentloaded",
                       timeout: Math.min(
                         navigationTimeoutMs,
                         remainingScanTime(scanDeadline),
                       ),
-                    },
-                  );
+                    }),
+                    documentSizeGuard
+                      .waitUntilExceeded(navigationGeneration)
+                      .then(() => {
+                        throw new DocumentTooLargeError();
+                      }),
+                  ]);
+                  if (documentSizeGuard.exceeded()) {
+                    throw new DocumentTooLargeError();
+                  }
                   const status = navigation?.status() ?? 0;
                   if (isRetryableStatus(status) && attempt < 2) {
                     const retryAfter = parseRetryAfterMs(
@@ -953,6 +969,12 @@ export async function runBrowserScan(
                   return navigation;
                 } catch (error) {
                   lastError = error;
+                  if (
+                    isDocumentTooLargeError(error) ||
+                    documentSizeGuard.exceeded()
+                  ) {
+                    throw new DocumentTooLargeError();
+                  }
                   if (attempt >= 2 || !isTimeoutError(error)) {
                     throw error;
                   }
@@ -966,6 +988,30 @@ export async function runBrowserScan(
             timeBudgetReached = true;
             crawlCoverage.markTimeBudgetExceeded();
             break;
+          }
+          const tooLargeAbort =
+            isDocumentTooLargeError(error) || documentSizeGuard.exceeded();
+          if (tooLargeAbort) {
+            const failedUrl = reportSafeUrl(target.candidate.navigationUrl);
+            observations.push({
+              url: failedUrl,
+              sourcePageUrl: target.sourcePageUrl,
+              statusCode: null,
+              navigationFailed: false,
+              javascriptErrorCount: 0,
+              accessibilityViolations: [],
+            });
+            crawlCoverage.markVisited(target.candidate, {
+              finalUrl: target.candidate.navigationUrl,
+              statusCode: null,
+              navigationFailed: false,
+              failureReason: "too-large",
+            });
+            if (!target.sourcePageUrl) {
+              crawlCoverage.markStartDocumentTooLarge();
+              break;
+            }
+            continue;
           }
           if (!target.sourcePageUrl) {
             if (scanMode === "public_audit" && publicDocumentPolicyBlocked) {
@@ -1016,9 +1062,6 @@ export async function runBrowserScan(
               validatedFinal.url.origin,
               redirectedPolicy.policy,
             );
-            if (scanMode === "public_audit" || robotsPolicy) {
-              robotsPolicy = redirectedPolicy.policy;
-            }
           } else if (scanMode === "public_audit") {
             crawlCoverage.markRobotsPolicyUnavailable();
             stopPublicCrawl = true;
@@ -1059,12 +1102,10 @@ export async function runBrowserScan(
           if (canonicalRedirectAllowed) {
             crawlOrigin = validatedFinal.url.origin;
             networkCollector.setFirstPartyOrigin(crawlOrigin);
-            if (scanMode === "public_audit") {
-              robotsPolicy = robotsPolicies.get(crawlOrigin) ?? null;
-              if (!robotsPolicy) {
-                crawlCoverage.markRobotsPolicyUnavailable();
-                stopPublicCrawl = true;
-              }
+            robotsPolicy = robotsPolicies.get(crawlOrigin) ?? robotsPolicy;
+            if (scanMode === "public_audit" && !robotsPolicy) {
+              crawlCoverage.markRobotsPolicyUnavailable();
+              stopPublicCrawl = true;
             }
           }
         }
@@ -1195,16 +1236,16 @@ export async function runBrowserScan(
             continue;
           }
           const candidate = candidateResult.candidate;
+          const candidateUrl = new URL(candidate.navigationUrl);
+          const candidateRobots =
+            robotsPolicies.get(candidateUrl.origin) ?? robotsPolicy;
           if (
-            (scanMode === "public_audit" || robotsPolicy) &&
+            (scanMode === "public_audit" || candidateRobots) &&
             (stopPublicCrawl ||
-              !robotsPolicy ||
-              !isRobotsPathAllowed(
-                robotsPolicy,
-                new URL(candidate.navigationUrl),
-              ))
+              !candidateRobots ||
+              !isRobotsPathAllowed(candidateRobots, candidateUrl))
           ) {
-            if (robotsPolicy && !stopPublicCrawl) {
+            if (candidateRobots && !stopPublicCrawl) {
               crawlCoverage.markRobotsDisallowed(candidate, reportUrl);
             }
             continue;
@@ -1326,8 +1367,9 @@ export async function runBrowserScan(
           seo: { pages: seoPages, signals: seoSignals },
           completeness: {
             crawl: {
-              status:
-                analyzedSameOriginPageCount === 0
+              status: crawl.startDocumentTooLarge
+                ? "partial"
+                : analyzedSameOriginPageCount === 0
                   ? "unavailable"
                   : linkExtractionFailureCount > 0 ||
                       crawl.budgetReached ||

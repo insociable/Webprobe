@@ -23,6 +23,14 @@ export function classifyPageFailure(input: {
   return null;
 }
 
+export function isDocumentTooLargeError(error: unknown): boolean {
+  return (
+    error instanceof Error &&
+    (error.name === "DocumentTooLargeError" ||
+      error.message === "Document too large")
+  );
+}
+
 export function isTimeoutError(error: unknown): boolean {
   if (!error || typeof error !== "object") return false;
   const code =

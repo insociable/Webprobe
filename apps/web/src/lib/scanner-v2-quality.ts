@@ -14,7 +14,8 @@ export const scannerV2Analyzers = [
 export type ScannerV2CrawlLimitation =
   | "robots-restricted"
   | "robots-unavailable"
-  | "time-budget";
+  | "time-budget"
+  | "start-document-too-large";
 
 export type ScannerV2PageFailure = {
   url: string;
@@ -34,9 +35,11 @@ export function scannerV2CrawlLimitation(
     robotsRestricted?: unknown;
     robotsPolicyUnavailable?: unknown;
     timeBudgetReached?: unknown;
+    startDocumentTooLarge?: unknown;
   };
   if (value.robotsPolicyUnavailable === true) return "robots-unavailable";
   if (value.robotsRestricted === true) return "robots-restricted";
+  if (value.startDocumentTooLarge === true) return "start-document-too-large";
   if (value.timeBudgetReached === true) return "time-budget";
   return null;
 }

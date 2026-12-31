@@ -31,6 +31,7 @@ export type ScannerV2PersistentSummary = {
     robotsRestricted: boolean;
     robotsPolicyUnavailable: boolean;
     timeBudgetReached?: boolean;
+    startDocumentTooLarge?: boolean;
     durationMs?: number;
     pageFailures?: Array<{
       url: string;
@@ -316,17 +317,20 @@ export function summarizeScannerV2(
       robotsRestricted: scannerV2.crawl.robotsRestricted,
       robotsPolicyUnavailable: scannerV2.crawl.robotsPolicyUnavailable,
       ...(scannerV2.crawl.timeBudgetReached ? { timeBudgetReached: true } : {}),
+      ...(scannerV2.crawl.startDocumentTooLarge
+        ? { startDocumentTooLarge: true }
+        : {}),
       ...(typeof scannerV2.crawl.durationMs === "number"
         ? { durationMs: scannerV2.crawl.durationMs }
         : {}),
       ...(() => {
         const rank: Record<string, number> = {
-          timeout: 0,
-          "http-5xx": 1,
-          "http-4xx": 2,
-          "too-large": 3,
-          "robots-blocked": 4,
-          "navigation-failed": 5,
+          "navigation-failed": 0,
+          timeout: 1,
+          "http-5xx": 2,
+          "http-4xx": 3,
+          "too-large": 4,
+          "robots-blocked": 5,
         };
         const pageFailures = scannerV2.crawl.urls
           .filter(

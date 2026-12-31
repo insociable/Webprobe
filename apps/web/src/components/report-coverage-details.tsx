@@ -54,7 +54,9 @@ export function ReportCoverageDetails({ summary }: { summary: unknown }) {
                 ? "robots.txt limite les pages que l’audit public est autorisé à parcourir. Certaines parties du site n’ont donc pas été analysées."
                 : crawlLimitation === "time-budget"
                   ? "Le budget de durée du scan a été atteint. L’audit s’est arrêté avant d’avoir parcouru toutes les pages prévues."
-                  : "La politique robots.txt n’a pas pu être déterminée de façon fiable. Le crawl profond a été arrêté par précaution."}
+                  : crawlLimitation === "start-document-too-large"
+                    ? "La page de départ dépasse la taille maximale autorisée. L’audit s’est arrêté sans analyser ce document."
+                    : "La politique robots.txt n’a pas pu être déterminée de façon fiable. Le crawl profond a été arrêté par précaution."}
             </p>
           ) : null}
 

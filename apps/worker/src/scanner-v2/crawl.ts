@@ -67,6 +67,7 @@ export type CrawlCoverage = {
   robotsRestricted: boolean;
   robotsPolicyUnavailable: boolean;
   timeBudgetReached?: boolean;
+  startDocumentTooLarge?: boolean;
   durationMs?: number;
 };
 
@@ -131,6 +132,7 @@ export class CrawlCoverageTracker {
   private robotsRestricted = false;
   private robotsPolicyUnavailable = false;
   private timeBudgetReached = false;
+  private startDocumentTooLarge = false;
 
   constructor(
     private readonly maxPages: number,
@@ -229,6 +231,10 @@ export class CrawlCoverageTracker {
         this.reachedBudget = true;
       }
     }
+  }
+
+  markStartDocumentTooLarge(): void {
+    this.startDocumentTooLarge = true;
   }
 
   markTimeBudgetExceeded(): void {
@@ -342,6 +348,7 @@ export class CrawlCoverageTracker {
       robotsRestricted: this.robotsRestricted,
       robotsPolicyUnavailable: this.robotsPolicyUnavailable,
       timeBudgetReached: this.timeBudgetReached,
+      startDocumentTooLarge: this.startDocumentTooLarge,
       durationMs: Math.max(0, Date.now() - this.startedAt),
     };
   }

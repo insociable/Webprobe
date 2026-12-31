@@ -1242,4 +1242,133 @@ describe("browser crawl", () => {
     expect(Date.now() - started).toBeLessThan(2_000);
     expect(result.scannerV2.crawl.timeBudgetReached).toBe(true);
   });
+
+  it("records an oversized start page as too-large without retrying or failing the scan", async () => {
+    const handlers = new Map<
+      string,
+      (event: Record<string, unknown>) => void
+    >();
+    let gotoCalls = 0;
+    let currentUrl = "about:blank";
+    const fakePage = {
+      on: () => fakePage,
+      context: () => ({
+        newCDPSession: async () => ({
+          send: async (method: string) => {
+            if (method === "Page.getFrameTree") {
+              return { frameTree: { frame: { id: "main" } } };
+            }
+            return {};
+          },
+          on: (
+            event: string,
+            handler: (payload: Record<string, unknown>) => void,
+          ) => {
+            handlers.set(event, handler);
+          },
+          detach: async () => undefined,
+        }),
+      }),
+      goto: async (url: string) => {
+        gotoCalls += 1;
+        currentUrl = url;
+        handlers.get("Network.responseReceived")?.({
+          type: "Document",
+          requestId: "main-doc",
+          frameId: "main",
+        });
+        handlers.get("Network.dataReceived")?.({
+          requestId: "main-doc",
+          dataLength: 3 * 1024 * 1024,
+          encodedDataLength: 3 * 1024 * 1024,
+        });
+        return new Promise(() => undefined);
+      },
+      url: () => currentUrl,
+      waitForTimeout: async () => undefined,
+      locator: () => ({ evaluateAll: async () => [] }),
+    } as unknown as Page;
+
+    const started = Date.now();
+    const result = await runBrowserScan("https://example.com/", {
+      resolver: publicResolver,
+      navigationTimeoutMs: 5_000,
+      scanTimeoutMs: 8_000,
+      checkAccessibility: false,
+      crawlDelayMs: 0,
+      loadSitemapUrls: async () => [],
+      createSession: async () =>
+        ({
+          browser: {},
+          context: { newPage: async () => fakePage },
+          proxy: {},
+          pageCount: () => 1,
+          close: async () => undefined,
+        }) as unknown as IsolatedBrowserSession,
+    });
+
+    expect(Date.now() - started).toBeLessThan(2_000);
+    expect(gotoCalls).toBe(1);
+    expect(result.scannerV2.crawl.startDocumentTooLarge).toBe(true);
+    expect(result.scannerV2.completeness.crawl.status).toBe("partial");
+    expect(result.scannerV2.crawl.urls[0]?.failureReason).toBe("too-large");
+  });
+
+  it("keeps the crawl-origin robots policy when a monitoring page redirects to another host", async () => {
+    let currentUrl = "about:blank";
+    const visited: string[] = [];
+    const fakePage = {
+      on: () => fakePage,
+      goto: async (url: string) => {
+        visited.push(url);
+        currentUrl = url.includes("/away") ? "https://other.example/" : url;
+        return { status: () => 200 } as unknown as Response;
+      },
+      url: () => currentUrl,
+      waitForTimeout: async () => undefined,
+      locator: () => ({
+        evaluateAll: async () =>
+          currentUrl === "https://example.com/"
+            ? ["https://example.com/away", "https://example.com/secret"]
+            : [],
+      }),
+    } as unknown as Page;
+
+    const result = await runBrowserScan("https://example.com/", {
+      resolver: publicResolver,
+      scanMode: "verified_monitoring",
+      checkAccessibility: false,
+      crawlDelayMs: 0,
+      loadSitemapUrls: async () => [],
+      loadRobotsPolicy: async (origin) => ({
+        policy:
+          origin === "https://example.com"
+            ? {
+                rules: [{ directive: "disallow", pattern: "/secret" }],
+                sitemaps: [],
+              }
+            : { rules: [], sitemaps: [] },
+        unavailable: false,
+      }),
+      createSession: async () =>
+        ({
+          browser: {},
+          context: { newPage: async () => fakePage },
+          proxy: {},
+          pageCount: () => 1,
+          close: async () => undefined,
+        }) as unknown as IsolatedBrowserSession,
+    });
+
+    expect(visited).toContain("https://example.com/");
+    expect(visited).toContain("https://example.com/away");
+    expect(visited).not.toContain("https://example.com/secret");
+    expect(
+      result.scannerV2.crawl.urls.some(
+        (entry) =>
+          entry.url.includes("/secret") &&
+          entry.failureReason === "robots-blocked",
+      ),
+    ).toBe(true);
+  });
 });

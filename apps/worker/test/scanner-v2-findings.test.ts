@@ -208,7 +208,7 @@ describe("scanner v2 finding integration", () => {
     ]);
   });
 
-  it("drops non-HTML failures and ranks timeouts ahead of robots blocks", () => {
+  it("drops non-HTML failures and ranks real errors ahead of robots blocks", () => {
     const fixture = scannerV2Fixture();
     fixture.crawl.urls = [
       {
@@ -247,12 +247,25 @@ describe("scanner v2 finding integration", () => {
         finalUrl: null,
         statusCode: null,
       },
+      {
+        url: "https://example.com/broken",
+        urlKey: "broken",
+        origin: "https://example.com",
+        sourcePageUrls: [],
+        duplicateDiscoveryCount: 0,
+        state: "navigation-failed",
+        exclusionReason: null,
+        failureReason: "navigation-failed",
+        finalUrl: null,
+        statusCode: null,
+      },
     ];
     const failures = summarizeScannerV2(fixture).crawl.pageFailures ?? [];
     expect(failures.map((item) => item.failureReason)).toEqual([
+      "navigation-failed",
       "timeout",
       "robots-blocked",
     ]);
-    expect(failures[0]?.url.length).toBe(2_048);
+    expect(failures[1]?.url.length).toBe(2_048);
   });
 });
