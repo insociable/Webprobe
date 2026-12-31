@@ -159,6 +159,27 @@ describe("probeHttpTarget", () => {
     });
     expect(JSON.stringify(result)).not.toContain("token=secret");
   });
+  it("rejects a redirect toward a private LAN address before a second connection", async () => {
+    let requestCount = 0;
+    const requester: HttpRequester = async () => {
+      requestCount += 1;
+      return {
+        statusCode: 302,
+        durationMs: 5,
+        tls: null,
+        headers: { location: "http://192.168.1.20/admin" },
+      };
+    };
+
+    await expect(
+      probeHttpTarget("https://example.com", {
+        resolver: publicResolver,
+        requester,
+      }),
+    ).rejects.toMatchObject({ code: "non-public-ip" });
+
+    expect(requestCount).toBe(1);
+  });
   it("rejects an unsafe redirect before a second connection", async () => {
     let requestCount = 0;
     const requester: HttpRequester = async () => {

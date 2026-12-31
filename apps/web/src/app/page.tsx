@@ -255,26 +255,31 @@ export default async function Home() {
       </main>
       <footer className="wp-wrap flex flex-wrap items-center justify-between gap-4 border-t border-[var(--line)] py-8 text-sm text-[var(--muted-strong)]">
         <span>© WebProbe</span>
+        <nav
+          aria-label="Liens légaux"
+          className="flex flex-wrap items-center gap-4"
+        >
+          <a href="/mentions-legales" className="underline">
+            Mentions légales
+          </a>
+          <a href="/confidentialite" className="underline">
+            Confidentialité
+          </a>
+          <a href="/cgu" className="underline">
+            CGU
+          </a>
+          <a
+            href="https://github.com/insociable/Webprobe"
+            className="underline"
+          >
+            Licence et code source
+          </a>
+        </nav>
         <details>
           <summary className="cursor-pointer">À propos de WebProbe</summary>
           <div className="mt-3 flex flex-wrap gap-4">
             <a href="/api/health" className="underline">
               État du service
-            </a>
-            <a
-              href="https://github.com/insociable/Webprobe/tree/codex/webprobe-audit-offres"
-              className="underline"
-            >
-              Licence et code source
-            </a>
-            <a href="/mentions-legales" className="underline">
-              Mentions légales
-            </a>
-            <a href="/confidentialite" className="underline">
-              Confidentialité
-            </a>
-            <a href="/cgu" className="underline">
-              CGU
             </a>
           </div>
         </details>

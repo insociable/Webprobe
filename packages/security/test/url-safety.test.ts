@@ -29,6 +29,7 @@ describe("isPublicIp", () => {
     "224.0.0.1",
     "::1",
     "fc00::1",
+    "fd00::1",
     "fe80::1",
     "::ffff:127.0.0.1",
   ])("rejects %s", (address) => {

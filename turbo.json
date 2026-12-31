@@ -4,7 +4,11 @@
     "build": {
       "dependsOn": ["^build"],
       "outputs": [".next/**", "dist/**"],
-      "env": ["BETTER_AUTH_URL", "WEBPROBE_HOSTED_PLANS"],
+      "env": [
+        "BETTER_AUTH_URL",
+        "WEBPROBE_HOSTED_PLANS",
+        "WEBPROBE_HSTS_MAX_AGE"
+      ],
       "passThroughEnv": [
         "DATABASE_URL",
         "BETTER_AUTH_SECRET",

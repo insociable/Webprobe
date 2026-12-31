@@ -1,19 +1,28 @@
 import {
   authSessions,
+  authVerifications,
+  findings,
   memberships,
   organizationBilling,
   organizations,
   reportShares,
   scanSchedules,
   scans,
+  siteAlertThresholds,
   sites,
+  stripeCustomerCleanupTasks,
   users,
 } from "@agency-saas/db";
 import { eq, inArray } from "drizzle-orm";
-import { billingConfig } from "./billing-config";
-import { stripeClient } from "./billing";
+import { recordAccountRightsAudit } from "./account-rights-audit";
+import { authVerificationIdentifiersForEmail } from "./auth-verification-ids";
 import { db } from "./database";
+import {
+  isProtectedOwnerAccount,
+  logMissingHostedOwnerIdentity,
+} from "./owner-account-guard";
 import { deleteSiteRows, SiteDeletionError } from "./site-deletion-service";
+import { processStripeCustomerCleanup } from "./stripe-customer-cleanup";
 
 export class AccountRightsError extends Error {
   constructor(
@@ -23,7 +32,9 @@ export class AccountRightsError extends Error {
       | "shared-organization"
       | "scan-active"
       | "user-not-found"
-      | "otp-required",
+      | "otp-required"
+      | "owner-protected"
+      | "not-organization-owner",
   ) {
     super(message);
     this.name = "AccountRightsError";
@@ -31,6 +42,28 @@ export class AccountRightsError extends Error {
 }
 
 export async function exportAccountData(userId: string) {
+  try {
+    const payload = await loadAccountExport(userId);
+    await recordAccountRightsAudit({
+      eventType: "export",
+      userId,
+      result: "success",
+    });
+    return payload;
+  } catch (error) {
+    await recordAccountRightsAudit({
+      eventType: "export",
+      userId,
+      result:
+        error instanceof AccountRightsError && error.code === "user-not-found"
+          ? "failed"
+          : "failed",
+    });
+    throw error;
+  }
+}
+
+async function loadAccountExport(userId: string) {
   const [user] = await db
     .select({
       id: users.id,
@@ -50,9 +83,12 @@ export async function exportAccountData(userId: string) {
 
   const membershipRows = await db
     .select({
+      membershipId: memberships.id,
       organizationId: organizations.id,
       organizationName: organizations.name,
       role: memberships.role,
+      scanAlertEnabled: memberships.scanAlertEnabled,
+      scanAlertMinimumSeverity: memberships.scanAlertMinimumSeverity,
       joinedAt: memberships.createdAt,
     })
     .from(memberships)
@@ -60,6 +96,7 @@ export async function exportAccountData(userId: string) {
     .where(eq(memberships.userId, userId));
 
   const organizationIds = membershipRows.map((row) => row.organizationId);
+  const membershipIds = membershipRows.map((row) => row.membershipId);
   const siteRows =
     organizationIds.length === 0
       ? []
@@ -85,11 +122,29 @@ export async function exportAccountData(userId: string) {
             siteId: scans.siteId,
             status: scans.status,
             scanMode: scans.scanMode,
+            summary: scans.summary,
             queuedAt: scans.queuedAt,
             completedAt: scans.completedAt,
           })
           .from(scans)
           .where(inArray(scans.siteId, siteIds));
+  const scanIds = scanRows.map((row) => row.id);
+  const findingRows =
+    scanIds.length === 0
+      ? []
+      : await db
+          .select({
+            id: findings.id,
+            scanId: findings.scanId,
+            category: findings.category,
+            severity: findings.severity,
+            code: findings.code,
+            title: findings.title,
+            pageUrl: findings.pageUrl,
+            createdAt: findings.createdAt,
+          })
+          .from(findings)
+          .where(inArray(findings.scanId, scanIds));
   const scheduleRows =
     siteIds.length === 0
       ? []
@@ -125,6 +180,17 @@ export async function exportAccountData(userId: string) {
           })
           .from(organizationBilling)
           .where(inArray(organizationBilling.organizationId, organizationIds));
+  const thresholdRows =
+    membershipIds.length === 0
+      ? []
+      : await db
+          .select({
+            membershipId: siteAlertThresholds.membershipId,
+            siteId: siteAlertThresholds.siteId,
+            minimumSeverity: siteAlertThresholds.minimumSeverity,
+          })
+          .from(siteAlertThresholds)
+          .where(inArray(siteAlertThresholds.membershipId, membershipIds));
 
   return {
     exportedAt: new Date().toISOString(),
@@ -134,7 +200,11 @@ export async function exportAccountData(userId: string) {
       updatedAt: user.updatedAt.toISOString(),
     },
     memberships: membershipRows.map((row) => ({
-      ...row,
+      organizationId: row.organizationId,
+      organizationName: row.organizationName,
+      role: row.role,
+      scanAlertEnabled: row.scanAlertEnabled,
+      scanAlertMinimumSeverity: row.scanAlertMinimumSeverity,
       joinedAt: row.joinedAt.toISOString(),
     })),
     sites: siteRows.map((row) => ({
@@ -142,9 +212,17 @@ export async function exportAccountData(userId: string) {
       createdAt: row.createdAt.toISOString(),
     })),
     scans: scanRows.map((row) => ({
-      ...row,
+      id: row.id,
+      siteId: row.siteId,
+      status: row.status,
+      scanMode: row.scanMode,
+      summary: row.summary,
       queuedAt: row.queuedAt.toISOString(),
       completedAt: row.completedAt?.toISOString() ?? null,
+    })),
+    findings: findingRows.map((row) => ({
+      ...row,
+      createdAt: row.createdAt.toISOString(),
     })),
     schedules: scheduleRows,
     reportShares: shareRows.map((row) => ({
@@ -157,46 +235,13 @@ export async function exportAccountData(userId: string) {
       proUntil: row.proUntil?.toISOString() ?? null,
       cancelAtPeriodEnd: row.cancelAtPeriodEnd,
     })),
+    alertThresholds: thresholdRows,
   };
 }
 
 async function purgeStripeCustomers(customerIds: readonly string[]) {
-  const config = billingConfig();
-  if (!config || customerIds.length === 0) return;
-
-  const stripe = stripeClient(config);
   for (const customerId of customerIds) {
-    let lastError: unknown;
-    for (let attempt = 0; attempt < 3; attempt += 1) {
-      try {
-        const subscriptions = await stripe.subscriptions.list({
-          customer: customerId,
-          status: "all",
-          limit: 20,
-        });
-        for (const subscription of subscriptions.data) {
-          if (subscription.status !== "canceled") {
-            await stripe.subscriptions.cancel(subscription.id);
-          }
-        }
-        await stripe.customers.del(customerId);
-        lastError = null;
-        break;
-      } catch (error) {
-        lastError = error;
-        const code =
-          error && typeof error === "object" && "code" in error
-            ? String(error.code)
-            : "";
-        if (code === "resource_missing") {
-          lastError = null;
-          break;
-        }
-      }
-    }
-    if (lastError) {
-      console.error("Stripe customer cleanup failed");
-    }
+    await processStripeCustomerCleanup(customerId);
   }
 }
 
@@ -204,91 +249,144 @@ export async function deleteAccountForUser(
   userId: string,
   confirmationEmail: string,
 ) {
-  const customerIds = await db.transaction(async (tx) => {
-    const [user] = await tx
-      .select({ id: users.id, email: users.email })
-      .from(users)
-      .where(eq(users.id, userId))
-      .for("update")
-      .limit(1);
+  logMissingHostedOwnerIdentity();
 
-    if (!user) {
-      throw new AccountRightsError("User not found", "user-not-found");
-    }
+  try {
+    const customerIds = await db.transaction(async (tx) => {
+      const [user] = await tx
+        .select({ id: users.id, email: users.email })
+        .from(users)
+        .where(eq(users.id, userId))
+        .for("update")
+        .limit(1);
 
-    if (confirmationEmail.trim().toLowerCase() !== user.email) {
-      throw new AccountRightsError(
-        "Confirmation email does not match",
-        "confirmation-mismatch",
-      );
-    }
+      if (!user) {
+        throw new AccountRightsError("User not found", "user-not-found");
+      }
 
-    const membershipRows = await tx
-      .select({
-        organizationId: memberships.organizationId,
-        role: memberships.role,
-      })
-      .from(memberships)
-      .where(eq(memberships.userId, userId))
-      .for("update");
-
-    const billingCustomers: string[] = [];
-
-    for (const membership of membershipRows) {
-      const members = await tx
-        .select({ userId: memberships.userId })
-        .from(memberships)
-        .where(eq(memberships.organizationId, membership.organizationId))
-        .for("update");
-
-      if (members.length > 1) {
+      if (confirmationEmail.trim().toLowerCase() !== user.email) {
         throw new AccountRightsError(
-          "Shared organizations must be left or transferred before deletion",
-          "shared-organization",
+          "Confirmation email does not match",
+          "confirmation-mismatch",
         );
       }
 
-      const orgSites = await tx
-        .select({ id: sites.id })
-        .from(sites)
-        .where(eq(sites.organizationId, membership.organizationId))
+      const membershipRows = await tx
+        .select({
+          organizationId: memberships.organizationId,
+          role: memberships.role,
+        })
+        .from(memberships)
+        .where(eq(memberships.userId, userId))
         .for("update");
 
-      try {
-        for (const site of orgSites) {
-          await deleteSiteRows(tx, membership.organizationId, site.id);
-        }
-      } catch (error) {
-        if (
-          error instanceof SiteDeletionError &&
-          error.code === "scan-active"
-        ) {
-          throw new AccountRightsError(
-            "A scan is still running",
-            "scan-active",
-          );
-        }
-        throw error;
+      if (
+        isProtectedOwnerAccount(
+          userId,
+          membershipRows.map((row) => row.organizationId),
+        )
+      ) {
+        throw new AccountRightsError(
+          "The service owner account cannot be deleted",
+          "owner-protected",
+        );
       }
 
-      const [billing] = await tx
-        .select({ customerId: organizationBilling.customerId })
-        .from(organizationBilling)
-        .where(
-          eq(organizationBilling.organizationId, membership.organizationId),
-        )
-        .limit(1);
-      if (billing) billingCustomers.push(billing.customerId);
+      const billingCustomers: string[] = [];
+
+      for (const membership of membershipRows) {
+        if (membership.role !== "owner") {
+          throw new AccountRightsError(
+            "Only the organization owner can delete the organization with the account",
+            "not-organization-owner",
+          );
+        }
+
+        const members = await tx
+          .select({ userId: memberships.userId })
+          .from(memberships)
+          .where(eq(memberships.organizationId, membership.organizationId))
+          .for("update");
+
+        if (members.length > 1) {
+          throw new AccountRightsError(
+            "Shared organizations must be left or transferred before deletion",
+            "shared-organization",
+          );
+        }
+
+        const orgSites = await tx
+          .select({ id: sites.id })
+          .from(sites)
+          .where(eq(sites.organizationId, membership.organizationId))
+          .for("update");
+
+        try {
+          for (const site of orgSites) {
+            await deleteSiteRows(tx, membership.organizationId, site.id);
+          }
+        } catch (error) {
+          if (
+            error instanceof SiteDeletionError &&
+            error.code === "scan-active"
+          ) {
+            throw new AccountRightsError(
+              "A scan is still running",
+              "scan-active",
+            );
+          }
+          throw error;
+        }
+
+        const [billing] = await tx
+          .select({ customerId: organizationBilling.customerId })
+          .from(organizationBilling)
+          .where(
+            eq(organizationBilling.organizationId, membership.organizationId),
+          )
+          .limit(1);
+        if (billing) {
+          billingCustomers.push(billing.customerId);
+          await tx
+            .insert(stripeCustomerCleanupTasks)
+            .values({ customerId: billing.customerId })
+            .onConflictDoNothing();
+        }
+
+        await tx
+          .delete(organizations)
+          .where(eq(organizations.id, membership.organizationId));
+      }
 
       await tx
-        .delete(organizations)
-        .where(eq(organizations.id, membership.organizationId));
-    }
+        .delete(authVerifications)
+        .where(
+          inArray(
+            authVerifications.identifier,
+            authVerificationIdentifiersForEmail(user.email, userId),
+          ),
+        );
+      await tx.delete(authSessions).where(eq(authSessions.userId, userId));
+      await tx.delete(users).where(eq(users.id, userId));
+      return billingCustomers;
+    });
 
-    await tx.delete(authSessions).where(eq(authSessions.userId, userId));
-    await tx.delete(users).where(eq(users.id, userId));
-    return billingCustomers;
-  });
-
-  await purgeStripeCustomers(customerIds);
+    await purgeStripeCustomers(customerIds);
+    await recordAccountRightsAudit({
+      eventType: "deletion",
+      userId,
+      result: "success",
+    });
+  } catch (error) {
+    const refused =
+      error instanceof AccountRightsError &&
+      error.code !== "user-not-found" &&
+      error.code !== "otp-required";
+    await recordAccountRightsAudit({
+      eventType: "deletion",
+      userId,
+      result: refused ? "refused" : "failed",
+    });
+    throw error;
+  }
 }

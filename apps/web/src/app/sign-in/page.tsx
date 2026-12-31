@@ -243,6 +243,18 @@ export default function SignInPage() {
               {message}
             </p>
           ) : null}
+
+          <p className="mt-8 text-sm leading-6 text-[#8793a8]">
+            En continuant, vous pouvez consulter les{" "}
+            <Link href="/cgu" className="underline">
+              CGU
+            </Link>{" "}
+            et la{" "}
+            <Link href="/confidentialite" className="underline">
+              politique de confidentialité
+            </Link>
+            .
+          </p>
         </div>
       </section>
     </main>

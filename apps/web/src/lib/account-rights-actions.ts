@@ -3,7 +3,17 @@
 import { redirect } from "next/navigation";
 import { requireCurrentSession } from "@/lib/current-session";
 import { AccountRightsError, deleteAccountForUser } from "@/lib/account-rights";
-import { auth } from "@/lib/auth";
+import {
+  AccountDeletionOtpError,
+  consumeAccountDeletionOtp,
+  invalidateAccountDeletionOtp,
+  sendAccountDeletionOtp,
+} from "@/lib/account-deletion-otp";
+import {
+  isProtectedOwnerAccount,
+  logMissingHostedOwnerIdentity,
+} from "@/lib/owner-account-guard";
+import { getUserMemberships } from "@/lib/membership-context";
 
 export type DeleteAccountActionState = {
   error: string | null;
@@ -12,14 +22,32 @@ export type DeleteAccountActionState = {
 
 export async function requestAccountDeletionOtpAction(): Promise<DeleteAccountActionState> {
   const session = await requireCurrentSession();
+  logMissingHostedOwnerIdentity();
+  const memberships = await getUserMemberships(session.user.id);
+  if (
+    isProtectedOwnerAccount(
+      session.user.id,
+      memberships.map((membership) => membership.organizationId),
+    )
+  ) {
+    return {
+      error: "Le compte propriétaire du service ne peut pas être supprimé.",
+    };
+  }
+
   try {
-    await auth.api.sendVerificationOTP({
-      body: {
-        email: session.user.email,
-        type: "email-verification",
-      },
+    await sendAccountDeletionOtp({
+      userId: session.user.id,
+      email: session.user.email,
     });
-  } catch {
+  } catch (error) {
+    if (error instanceof AccountDeletionOtpError) {
+      if (error.code === "rate-limited") {
+        return {
+          error: "Trop de demandes de code. Réessayez dans quelques minutes.",
+        };
+      }
+    }
     return { error: "Impossible d’envoyer le code pour le moment." };
   }
   return {
@@ -43,20 +71,26 @@ export async function deleteAccountAction(
   }
 
   try {
-    await auth.api.checkVerificationOTP({
-      body: {
-        email: session.user.email,
-        type: "email-verification",
-        otp: otp.trim(),
-      },
+    await consumeAccountDeletionOtp({
+      userId: session.user.id,
+      otp: otp.trim(),
     });
-  } catch {
+  } catch (error) {
+    if (
+      error instanceof AccountDeletionOtpError &&
+      error.code === "rate-limited"
+    ) {
+      return {
+        error: "Trop de tentatives. Demandez un nouveau code plus tard.",
+      };
+    }
     return { error: "Code invalide ou expiré. Demandez un nouveau code." };
   }
 
   try {
     await deleteAccountForUser(session.user.id, confirmation);
   } catch (error) {
+    await invalidateAccountDeletionOtp(session.user.id);
     if (error instanceof AccountRightsError) {
       if (error.code === "confirmation-mismatch") {
         return { error: "L’adresse e-mail ne correspond pas au compte." };
@@ -71,6 +105,17 @@ export async function deleteAccountAction(
         return {
           error:
             "Un scan est encore en cours. Attendez sa fin avant de supprimer le compte.",
+        };
+      }
+      if (error.code === "owner-protected") {
+        return {
+          error: "Le compte propriétaire du service ne peut pas être supprimé.",
+        };
+      }
+      if (error.code === "not-organization-owner") {
+        return {
+          error:
+            "Seul le propriétaire de l’organisation peut supprimer le compte.",
         };
       }
     }

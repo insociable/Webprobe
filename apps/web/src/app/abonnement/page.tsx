@@ -224,6 +224,17 @@ export default async function Subscription({
         >
           Consulter un exemple de bilan mensuel
         </Link>
+        <p className="text-sm leading-6 text-[var(--muted-strong)]">
+          Les conditions de l’offre sont décrites dans les{" "}
+          <Link href="/cgu" className="underline">
+            CGU
+          </Link>{" "}
+          et la{" "}
+          <Link href="/confidentialite" className="underline">
+            politique de confidentialité
+          </Link>
+          .
+        </p>
       </div>
     </WorkspaceShell>
   );

@@ -31,7 +31,7 @@ export function buildContentSecurityPolicy(
     "connect-src 'self'",
     "object-src 'none'",
     "base-uri 'self'",
-    "form-action 'self'",
+    "form-action 'self' https://checkout.stripe.com https://billing.stripe.com",
     "frame-ancestors 'none'",
     "upgrade-insecure-requests",
   ].join("; ");
@@ -49,4 +49,28 @@ export function shouldSendHsts(
   }
 }
 
-export const hstsHeaderValue = "max-age=31536000; includeSubDomains";
+// First production rollout: short max-age, no includeSubDomains, no preload.
+// Raise WEBPROBE_HSTS_MAX_AGE only after every subdomain is confirmed on HTTPS.
+// next.config.ts freezes this value at build time; keep the same env at runtime.
+export const DEFAULT_HSTS_MAX_AGE_SECONDS = 300;
+
+export function hstsMaxAgeSeconds(
+  raw: string | undefined = process.env.WEBPROBE_HSTS_MAX_AGE,
+): number {
+  if (raw === undefined || raw.trim() === "") {
+    return DEFAULT_HSTS_MAX_AGE_SECONDS;
+  }
+  const parsed = Number(raw);
+  if (!Number.isInteger(parsed) || parsed < 0) {
+    return DEFAULT_HSTS_MAX_AGE_SECONDS;
+  }
+  return parsed;
+}
+
+export function buildHstsHeaderValue(
+  maxAgeSeconds: number = hstsMaxAgeSeconds(),
+): string {
+  return `max-age=${maxAgeSeconds}`;
+}
+
+export const hstsHeaderValue = buildHstsHeaderValue();
