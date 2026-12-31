@@ -43,6 +43,7 @@ import type { ScanMode } from "./scan-engine/types.js";
 import type { TechnologyObservationInput } from "./technology-inventory.js";
 import type { ThirdPartyObservationInput } from "./third-party-detection.js";
 import { decideFindingFollowup } from "./finding-followup-state.js";
+import { enqueueScanScoreDropAlert } from "./uptime-alerts.js";
 
 export class ScanContextError extends Error {
   constructor(
@@ -776,6 +777,40 @@ export async function persistScanCompletion(
         .onConflictDoNothing();
     }
   });
+
+  if (context.scanMode === "verified_monitoring") {
+    const previous = await db
+      .select({ summary: scans.summary })
+      .from(scans)
+      .where(
+        and(
+          eq(scans.siteId, context.siteId),
+          eq(scans.organizationId, context.organizationId),
+          eq(scans.scanMode, "verified_monitoring"),
+          eq(scans.status, "completed"),
+          ne(scans.id, context.scanId),
+        ),
+      )
+      .orderBy(desc(scans.completedAt))
+      .limit(1);
+    const previousCount = previous[0]?.summary?.findingCount;
+    if (
+      typeof previousCount === "number" &&
+      generatedFindings.length > previousCount
+    ) {
+      try {
+        await enqueueScanScoreDropAlert({
+          organizationId: context.organizationId,
+          siteId: context.siteId,
+          scanId: context.scanId,
+          previousFindingCount: previousCount,
+          currentFindingCount: generatedFindings.length,
+        });
+      } catch {
+        // Alert fan-out must not roll back a completed scan.
+      }
+    }
+  }
 }
 
 function safeErrorCode(error: unknown): string {

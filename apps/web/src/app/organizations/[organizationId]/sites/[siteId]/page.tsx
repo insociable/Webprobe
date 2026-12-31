@@ -18,6 +18,8 @@ import { AlertPreferencePanel } from "../../alert-preference-panel";
 import { ReportBrandingPanel } from "../../report-branding-panel";
 import { getThirdPartyOverview } from "@/lib/third-party-service";
 import { ThirdPartyPanel } from "./third-party-panel";
+import { getSiteAvailability } from "@/lib/uptime-monitor";
+import { AvailabilityPanel } from "./availability-panel";
 
 type SitePageProps = {
   params: Promise<{
@@ -119,11 +121,12 @@ export default async function SitePage({
     notFound();
   }
 
-  const [scheduleState, vulnerabilityOverview, thirdParties] =
+  const [scheduleState, vulnerabilityOverview, thirdParties, availability] =
     await Promise.all([
       loadSiteSchedule(session.user.id, organizationId, siteId),
       loadVulnerabilityOverview(session.user.id, organizationId, siteId),
       getThirdPartyOverview(session.user.id, organizationId, siteId),
+      getSiteAvailability(session.user.id, organizationId, siteId),
     ]);
 
   if (!vulnerabilityOverview) {
@@ -408,6 +411,51 @@ export default async function SitePage({
             </Link>
           ) : null}
         </section>
+      ) : null}
+
+      {availability ? (
+        <AvailabilityPanel
+          organizationId={organizationId}
+          siteId={siteId}
+          canManage={canManage}
+          ownershipCurrent={availability.ownershipCurrent}
+          allowedIntervals={availability.allowedIntervals}
+          monitor={
+            availability.monitor
+              ? {
+                  enabled: availability.monitor.enabled,
+                  intervalMinutes: availability.monitor.intervalMinutes,
+                  extraUrls: availability.monitor.extraUrls,
+                  currentStatus: availability.monitor.currentStatus,
+                  lastCheckAt:
+                    availability.monitor.lastCheckAt?.toISOString() ?? null,
+                  lastDurationMs: availability.monitor.lastDurationMs,
+                  lastStatusCode: availability.monitor.lastStatusCode,
+                  lastTlsDaysRemaining:
+                    availability.monitor.lastTlsDaysRemaining,
+                  lastFinalUrl: availability.monitor.lastFinalUrl,
+                  mutedUntil:
+                    availability.monitor.mutedUntil?.toISOString() ?? null,
+                  maintenanceUntil:
+                    availability.monitor.maintenanceUntil?.toISOString() ??
+                    null,
+                }
+              : null
+          }
+          uptime24h={availability.uptime24h}
+          uptime7d={availability.uptime7d}
+          uptime30d={availability.uptime30d}
+          avgResponseMs={availability.avgResponseMs}
+          sparkline={availability.sparkline}
+          incidents={availability.incidents.map((incident) => ({
+            id: incident.id,
+            status: incident.status,
+            openedAt: incident.openedAt.toISOString(),
+            closedAt: incident.closedAt?.toISOString() ?? null,
+            lastErrorKind: incident.lastErrorKind,
+            lastStatusCode: incident.lastStatusCode,
+          }))}
+        />
       ) : null}
 
       <ThirdPartyPanel

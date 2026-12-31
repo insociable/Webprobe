@@ -2,6 +2,7 @@ import { sql } from "drizzle-orm";
 import {
   boolean,
   check,
+  date,
   index,
   integer,
   jsonb,
@@ -1676,6 +1677,308 @@ export const organizationAudit = pgTable(
     check(
       "organization_audit_subject_hash",
       sql`${table.subjectHash} is null or ${table.subjectHash} ~ '^[a-f0-9]{64}$'`,
+    ),
+  ],
+);
+
+export const uptimeMonitors = pgTable(
+  "uptime_monitors",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    organizationId: uuid("organization_id")
+      .notNull()
+      .references(() => organizations.id, { onDelete: "cascade" }),
+    siteId: uuid("site_id")
+      .notNull()
+      .references(() => sites.id, { onDelete: "cascade" }),
+    enabled: boolean("enabled").default(true).notNull(),
+    intervalMinutes: integer("interval_minutes").default(5).notNull(),
+    extraUrls: jsonb("extra_urls").$type<string[]>().default([]).notNull(),
+    failureThreshold: integer("failure_threshold").default(2).notNull(),
+    currentStatus: text("current_status").default("unknown").notNull(),
+    consecutiveFailures: integer("consecutive_failures").default(0).notNull(),
+    awaitingRecheck: boolean("awaiting_recheck").default(false).notNull(),
+    nextCheckAt: timestamp("next_check_at", { withTimezone: true }),
+    lastClaimedAt: timestamp("last_claimed_at", { withTimezone: true }),
+    lastScheduledFor: timestamp("last_scheduled_for", { withTimezone: true }),
+    lastCheckAt: timestamp("last_check_at", { withTimezone: true }),
+    lastSuccessAt: timestamp("last_success_at", { withTimezone: true }),
+    lastFailureAt: timestamp("last_failure_at", { withTimezone: true }),
+    lastStatusCode: integer("last_status_code"),
+    lastDurationMs: integer("last_duration_ms"),
+    lastTlsDaysRemaining: integer("last_tls_days_remaining"),
+    lastFinalUrl: text("last_final_url"),
+    mutedUntil: timestamp("muted_until", { withTimezone: true }),
+    maintenanceUntil: timestamp("maintenance_until", { withTimezone: true }),
+    lastTlsAlertOn: date("last_tls_alert_on"),
+    createdAt: timestamp("created_at", { withTimezone: true })
+      .defaultNow()
+      .notNull(),
+    updatedAt: timestamp("updated_at", { withTimezone: true })
+      .defaultNow()
+      .notNull(),
+  },
+  (table) => [
+    uniqueIndex("uptime_monitors_site_unique").on(table.siteId),
+    index("uptime_monitors_org_idx").on(table.organizationId),
+    index("uptime_monitors_due_idx")
+      .on(table.nextCheckAt)
+      .where(sql`${table.enabled} = true`),
+    index("uptime_monitors_status_idx").on(
+      table.organizationId,
+      table.currentStatus,
+    ),
+    check(
+      "uptime_monitors_interval_allowed",
+      sql`${table.intervalMinutes} in (1, 5, 15, 60)`,
+    ),
+    check(
+      "uptime_monitors_failure_threshold_range",
+      sql`${table.failureThreshold} between 1 and 10`,
+    ),
+    check(
+      "uptime_monitors_status_valid",
+      sql`${table.currentStatus} in ('unknown', 'up', 'down', 'paused')`,
+    ),
+    check(
+      "uptime_monitors_consecutive_failures_nonnegative",
+      sql`${table.consecutiveFailures} >= 0`,
+    ),
+    check(
+      "uptime_monitors_extra_urls_array",
+      sql`jsonb_typeof(${table.extraUrls}) = 'array' and jsonb_array_length(${table.extraUrls}) <= 3`,
+    ),
+  ],
+);
+
+export const uptimeChecks = pgTable(
+  "uptime_checks",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    organizationId: uuid("organization_id")
+      .notNull()
+      .references(() => organizations.id, { onDelete: "cascade" }),
+    siteId: uuid("site_id")
+      .notNull()
+      .references(() => sites.id, { onDelete: "cascade" }),
+    monitorId: uuid("monitor_id")
+      .notNull()
+      .references(() => uptimeMonitors.id, { onDelete: "cascade" }),
+    url: text("url").notNull(),
+    scheduledFor: timestamp("scheduled_for", { withTimezone: true }).notNull(),
+    isRecheck: boolean("is_recheck").default(false).notNull(),
+    ok: boolean("ok").notNull(),
+    statusCode: integer("status_code"),
+    durationMs: integer("duration_ms"),
+    tlsDaysRemaining: integer("tls_days_remaining"),
+    finalUrl: text("final_url"),
+    errorKind: text("error_kind"),
+    errorCode: text("error_code"),
+    checkedAt: timestamp("checked_at", { withTimezone: true })
+      .defaultNow()
+      .notNull(),
+  },
+  (table) => [
+    uniqueIndex("uptime_checks_monitor_slot_url_recheck_unique").on(
+      table.monitorId,
+      table.scheduledFor,
+      table.url,
+      table.isRecheck,
+    ),
+    index("uptime_checks_site_checked_idx").on(table.siteId, table.checkedAt),
+    index("uptime_checks_checked_idx").on(table.checkedAt),
+    check("uptime_checks_url_not_blank", sql`length(btrim(${table.url})) > 0`),
+    check(
+      "uptime_checks_duration_nonnegative",
+      sql`${table.durationMs} is null or ${table.durationMs} >= 0`,
+    ),
+  ],
+);
+
+export const uptimeIncidents = pgTable(
+  "uptime_incidents",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    organizationId: uuid("organization_id")
+      .notNull()
+      .references(() => organizations.id, { onDelete: "cascade" }),
+    siteId: uuid("site_id")
+      .notNull()
+      .references(() => sites.id, { onDelete: "cascade" }),
+    monitorId: uuid("monitor_id")
+      .notNull()
+      .references(() => uptimeMonitors.id, { onDelete: "cascade" }),
+    status: text("status").default("open").notNull(),
+    openedAt: timestamp("opened_at", { withTimezone: true })
+      .defaultNow()
+      .notNull(),
+    closedAt: timestamp("closed_at", { withTimezone: true }),
+    failureCount: integer("failure_count").default(1).notNull(),
+    lastErrorKind: text("last_error_kind"),
+    lastStatusCode: integer("last_status_code"),
+    createdAt: timestamp("created_at", { withTimezone: true })
+      .defaultNow()
+      .notNull(),
+    updatedAt: timestamp("updated_at", { withTimezone: true })
+      .defaultNow()
+      .notNull(),
+  },
+  (table) => [
+    uniqueIndex("uptime_incidents_site_open_unique")
+      .on(table.siteId)
+      .where(sql`${table.status} = 'open'`),
+    index("uptime_incidents_site_opened_idx").on(table.siteId, table.openedAt),
+    index("uptime_incidents_org_idx").on(table.organizationId),
+    check(
+      "uptime_incidents_status_valid",
+      sql`${table.status} in ('open', 'closed')`,
+    ),
+    check(
+      "uptime_incidents_closed_after_open",
+      sql`${table.closedAt} is null or ${table.closedAt} >= ${table.openedAt}`,
+    ),
+    check(
+      "uptime_incidents_failure_count_positive",
+      sql`${table.failureCount} > 0`,
+    ),
+  ],
+);
+
+export const uptimeDailyStats = pgTable(
+  "uptime_daily_stats",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    organizationId: uuid("organization_id")
+      .notNull()
+      .references(() => organizations.id, { onDelete: "cascade" }),
+    siteId: uuid("site_id")
+      .notNull()
+      .references(() => sites.id, { onDelete: "cascade" }),
+    day: date("day").notNull(),
+    checksTotal: integer("checks_total").default(0).notNull(),
+    checksSuccess: integer("checks_success").default(0).notNull(),
+    durationMsSum: integer("duration_ms_sum").default(0).notNull(),
+    durationSamples: integer("duration_samples").default(0).notNull(),
+  },
+  (table) => [
+    uniqueIndex("uptime_daily_stats_site_day_unique").on(
+      table.siteId,
+      table.day,
+    ),
+    index("uptime_daily_stats_org_day_idx").on(table.organizationId, table.day),
+    check(
+      "uptime_daily_stats_counts_valid",
+      sql`${table.checksTotal} >= 0 and ${table.checksSuccess} >= 0 and ${table.checksSuccess} <= ${table.checksTotal} and ${table.durationMsSum} >= 0 and ${table.durationSamples} >= 0`,
+    ),
+  ],
+);
+
+export const notificationChannels = pgTable(
+  "notification_channels",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    organizationId: uuid("organization_id")
+      .notNull()
+      .references(() => organizations.id, { onDelete: "cascade" }),
+    kind: text("kind").notNull(),
+    name: text("name").notNull(),
+    enabled: boolean("enabled").default(true).notNull(),
+    destinationCiphertext: text("destination_ciphertext"),
+    destinationHint: text("destination_hint"),
+    hmacSecretCiphertext: text("hmac_secret_ciphertext"),
+    emailMemberUserIds: jsonb("email_member_user_ids")
+      .$type<string[]>()
+      .default([])
+      .notNull(),
+    alertIncidentOpen: boolean("alert_incident_open").default(true).notNull(),
+    alertIncidentClose: boolean("alert_incident_close").default(true).notNull(),
+    alertTlsExpiry: boolean("alert_tls_expiry").default(true).notNull(),
+    alertScanScoreDrop: boolean("alert_scan_score_drop")
+      .default(false)
+      .notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true })
+      .defaultNow()
+      .notNull(),
+    updatedAt: timestamp("updated_at", { withTimezone: true })
+      .defaultNow()
+      .notNull(),
+  },
+  (table) => [
+    index("notification_channels_org_idx").on(table.organizationId),
+    check(
+      "notification_channels_kind_valid",
+      sql`${table.kind} in ('email', 'webhook', 'slack', 'discord')`,
+    ),
+    check(
+      "notification_channels_name_not_blank",
+      sql`length(btrim(${table.name})) > 0`,
+    ),
+    check(
+      "notification_channels_email_members_array",
+      sql`jsonb_typeof(${table.emailMemberUserIds}) = 'array'`,
+    ),
+  ],
+);
+
+export const alertDeliveries = pgTable(
+  "alert_deliveries",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    organizationId: uuid("organization_id")
+      .notNull()
+      .references(() => organizations.id, { onDelete: "cascade" }),
+    siteId: uuid("site_id").references(() => sites.id, { onDelete: "cascade" }),
+    channelId: uuid("channel_id")
+      .notNull()
+      .references(() => notificationChannels.id, { onDelete: "cascade" }),
+    eventKind: text("event_kind").notNull(),
+    dedupeKey: text("dedupe_key").notNull(),
+    payload: jsonb("payload")
+      .$type<Record<string, unknown>>()
+      .default({})
+      .notNull(),
+    status: text("status").default("pending").notNull(),
+    attemptCount: integer("attempt_count").default(0).notNull(),
+    nextAttemptAt: timestamp("next_attempt_at", { withTimezone: true })
+      .defaultNow()
+      .notNull(),
+    leaseUntil: timestamp("lease_until", { withTimezone: true }),
+    sentAt: timestamp("sent_at", { withTimezone: true }),
+    lastErrorCode: text("last_error_code"),
+    createdAt: timestamp("created_at", { withTimezone: true })
+      .defaultNow()
+      .notNull(),
+    updatedAt: timestamp("updated_at", { withTimezone: true })
+      .defaultNow()
+      .notNull(),
+  },
+  (table) => [
+    uniqueIndex("alert_deliveries_channel_dedupe_unique").on(
+      table.channelId,
+      table.dedupeKey,
+    ),
+    index("alert_deliveries_org_idx").on(table.organizationId),
+    index("alert_deliveries_due_idx")
+      .on(table.nextAttemptAt)
+      .where(sql`${table.status} = 'pending'`),
+    index("alert_deliveries_lease_idx")
+      .on(table.leaseUntil)
+      .where(sql`${table.status} = 'sending'`),
+    check(
+      "alert_deliveries_event_kind_valid",
+      sql`${table.eventKind} in ('incident-open', 'incident-close', 'tls-expiry', 'scan-score-drop', 'test')`,
+    ),
+    check(
+      "alert_deliveries_status_valid",
+      sql`${table.status} in ('pending', 'sending', 'sent', 'failed')`,
+    ),
+    check(
+      "alert_deliveries_attempt_count_nonnegative",
+      sql`${table.attemptCount} >= 0`,
+    ),
+    check(
+      "alert_deliveries_dedupe_not_blank",
+      sql`length(btrim(${table.dedupeKey})) > 0`,
     ),
   ],
 );

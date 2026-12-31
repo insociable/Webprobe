@@ -4,6 +4,7 @@ import { getUserMemberships } from "./membership-context";
 import { getOrganizationOverview } from "./organization-overview";
 import { canManageOrganization } from "./organization-permissions";
 import { getOrganizationVulnerabilitySummary } from "./vulnerability-intelligence";
+import { listDownSitesForOrganizations } from "./uptime-monitor";
 
 export async function getWorkspaceOverview(
   options: { organization?: string; includeVulnerabilities?: boolean } = {},
@@ -32,12 +33,17 @@ export async function getWorkspaceOverview(
           ),
         ),
   ]);
+  const downSites = await listDownSitesForOrganizations(
+    memberships.map((membership) => membership.organizationId),
+  );
+  const downSiteIds = new Set(downSites.map((row) => row.siteId));
   const sites = memberships.flatMap((membership, index) =>
     overviews[index]!.sites.map((site) => ({
       ...site,
       organizationId: membership.organizationId,
       organizationName: overviews[index]!.access.organizationName,
       canManage: canManageOrganization(overviews[index]!.access.role),
+      availabilityDown: downSiteIds.has(site.id),
     })),
   );
   const manageableMembership = memberships.find(
@@ -62,6 +68,7 @@ export async function getWorkspaceOverview(
         site.latestScan?.status === "queued" ||
         site.latestScan?.status === "running",
     ).length,
+    downSites: sites.filter((site) => site.availabilityDown).length,
     majorFindings: sites.reduce(
       (total, site) =>
         total +

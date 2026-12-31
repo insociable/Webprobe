@@ -8,6 +8,7 @@ export * from "./health.js";
 export * from "./vulnerability-matching.js";
 export * from "./vulnerability-products.js";
 export * from "./scan-completeness.js";
+export * from "./uptime.js";
 
 export const SCAN_QUEUE_NAME = "site-scan";
 

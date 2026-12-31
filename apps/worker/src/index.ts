@@ -1,7 +1,12 @@
 import { config } from "dotenv";
 import { Queue, UnrecoverableError, Worker, type JobsOptions } from "bullmq";
 import pino from "pino";
-import { SCAN_QUEUE_NAME, type ScanJob } from "@agency-saas/contracts";
+import {
+  SCAN_QUEUE_NAME,
+  UPTIME_QUEUE_NAME,
+  type ScanJob,
+  type UptimeJob,
+} from "@agency-saas/contracts";
 import { closeDatabase, getDatabase } from "./database.js";
 import { startArtifactCleanupCoordinator } from "./artifact-cleanup.js";
 import { startStripeCustomerCleanupCoordinator } from "./stripe-customer-cleanup.js";
@@ -33,6 +38,13 @@ import {
   getVulnerabilitySyncPolicy,
   startVulnerabilitySyncCoordinator,
 } from "./vulnerability-sync-coordinator.js";
+import { startAlertDeliveryCoordinator } from "./uptime-alerts.js";
+import { processUptimeJob } from "./uptime-processor.js";
+import { startUptimeRetentionCoordinator } from "./uptime-retention.js";
+import {
+  startUptimeSchedulerCoordinator,
+  uptimeJobId,
+} from "./uptime-scheduler.js";
 
 config({ path: new URL("../../../.env", import.meta.url) });
 void getDatabase();
@@ -53,6 +65,10 @@ const producerConnection = {
 };
 
 const scanQueue = new Queue<ScanJob>(SCAN_QUEUE_NAME, {
+  connection: producerConnection,
+});
+
+const uptimeQueue = new Queue<UptimeJob>(UPTIME_QUEUE_NAME, {
   connection: producerConnection,
 });
 
@@ -299,6 +315,49 @@ const vulnerabilitySyncCoordinator = startVulnerabilitySyncCoordinator({
   policy: vulnerabilitySyncPolicy,
 });
 
+const uptimeWorker = new Worker<UptimeJob>(
+  UPTIME_QUEUE_NAME,
+  async (job) => processUptimeJob(job.data),
+  {
+    connection,
+    concurrency: 4,
+    maxStalledCount: 2,
+    stalledInterval: 30_000,
+  },
+);
+
+uptimeWorker.on("failed", (job, error) => {
+  logger.warn(
+    {
+      jobId: job?.id,
+      errorName: error.name,
+    },
+    "uptime job failed",
+  );
+});
+
+const uptimeScheduler = startUptimeSchedulerCoordinator({
+  logger,
+  enqueue: async (payload) => {
+    await uptimeQueue.add("uptime-check", payload, {
+      jobId: uptimeJobId(payload),
+      removeOnComplete: { age: 3600, count: 5000 },
+      removeOnFail: { age: 86400, count: 5000 },
+      attempts: 2,
+      backoff: { type: "exponential", delay: 5_000 },
+    });
+  },
+  hasJob: async (jobId) => {
+    const job = await uptimeQueue.getJob(jobId);
+    if (!job) return false;
+    const state = await job.getState();
+    return state !== "completed" && state !== "failed";
+  },
+});
+
+const alertDeliveryCoordinator = startAlertDeliveryCoordinator({ logger });
+const uptimeRetentionCoordinator = startUptimeRetentionCoordinator({ logger });
+
 async function shutdown(signal: string): Promise<void> {
   logger.info({ signal }, "stopping scanner worker");
   for (const controller of activeDeepJobs) controller.abort();
@@ -308,10 +367,15 @@ async function shutdown(signal: string): Promise<void> {
   await publicAuditRetentionCoordinator.stop();
   await vulnerabilitySyncCoordinator.stop();
   await schedulerCoordinator.stop();
+  await uptimeScheduler.stop();
+  await alertDeliveryCoordinator.stop();
+  await uptimeRetentionCoordinator.stop();
   await dispatchCoordinator.stop();
   await notificationCoordinator.stop();
   await reportDeliveryCoordinator.stop();
+  await uptimeWorker.close();
   await worker.close();
+  await uptimeQueue.close();
   await scanQueue.close();
   await closeDatabase();
   process.exitCode = 0;
@@ -328,6 +392,7 @@ process.once("SIGTERM", () => {
 logger.info(
   {
     queue: SCAN_QUEUE_NAME,
+    uptimeQueue: UPTIME_QUEUE_NAME,
     attempts: MAX_SCAN_EXECUTION_ATTEMPTS,
     publicAuditRetentionDays: publicAuditRetentionPolicy.retentionDays,
     publicAuditRetentionBatchSize: publicAuditRetentionPolicy.batchSize,

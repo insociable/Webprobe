@@ -249,6 +249,130 @@ export function encryptReportShareToken(token: string, secret: string): string {
   ].join(".");
 }
 
+const secretCiphertextPattern =
+  /^v1\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/;
+
+export function getSecretEncryptionKey(
+  env: NodeJS.ProcessEnv = process.env,
+): string {
+  const dedicated = env.WEBPROBE_SECRET_ENCRYPTION_KEY?.trim();
+  const fallback = env.BETTER_AUTH_SECRET?.trim();
+  if (env.NODE_ENV === "production" && (!dedicated || dedicated === fallback)) {
+    throw new Error(
+      "Production requires a distinct WEBPROBE_SECRET_ENCRYPTION_KEY",
+    );
+  }
+  const secret = dedicated || fallback;
+  if (!secret || secret.length < 32) {
+    throw new Error(
+      "Secret encryption key must contain at least 32 characters",
+    );
+  }
+  return secret;
+}
+
+function secretEncryptionKeyBytes(secret: string): Buffer {
+  if (secret.length < 32) {
+    throw new Error(
+      "Secret encryption key must contain at least 32 characters",
+    );
+  }
+  return createHash("sha256").update(secret, "utf8").digest();
+}
+
+export function encryptSecret(plaintext: string, secret: string): string {
+  if (!plaintext || plaintext.length > 4096) {
+    throw new Error("Invalid secret payload");
+  }
+  const iv = randomBytes(12);
+  const cipher = createCipheriv(
+    "aes-256-gcm",
+    secretEncryptionKeyBytes(secret),
+    iv,
+  );
+  const ciphertext = Buffer.concat([
+    cipher.update(plaintext, "utf8"),
+    cipher.final(),
+  ]);
+  const tag = cipher.getAuthTag();
+  return [
+    "v1",
+    iv.toString("base64url"),
+    ciphertext.toString("base64url"),
+    tag.toString("base64url"),
+  ].join(".");
+}
+
+export function decryptSecret(encrypted: string, secret: string): string {
+  if (!secretCiphertextPattern.test(encrypted)) {
+    throw new Error("Invalid encrypted secret");
+  }
+  const parts = encrypted.split(".");
+  const [, ivValue, ciphertextValue, tagValue] = parts;
+  if (!ivValue || !ciphertextValue || !tagValue) {
+    throw new Error("Invalid encrypted secret");
+  }
+  try {
+    const iv = Buffer.from(ivValue, "base64url");
+    const ciphertext = Buffer.from(ciphertextValue, "base64url");
+    const tag = Buffer.from(tagValue, "base64url");
+    if (iv.length !== 12 || tag.length !== 16 || ciphertext.length === 0) {
+      throw new Error("Invalid encrypted secret");
+    }
+    const decipher = createDecipheriv(
+      "aes-256-gcm",
+      secretEncryptionKeyBytes(secret),
+      iv,
+    );
+    decipher.setAuthTag(tag);
+    return Buffer.concat([
+      decipher.update(ciphertext),
+      decipher.final(),
+    ]).toString("utf8");
+  } catch {
+    throw new Error("Invalid encrypted secret");
+  }
+}
+
+export function maskSecretHint(value: string): string {
+  const trimmed = value.trim();
+  if (trimmed.length <= 8) return "••••";
+  return `${trimmed.slice(0, 8)}…${trimmed.slice(-4)}`;
+}
+
+const slackWebhookHosts = new Set(["hooks.slack.com"]);
+const discordWebhookHosts = new Set(["discord.com", "discordapp.com"]);
+
+export function isOfficialSlackWebhookUrl(rawUrl: string): boolean {
+  try {
+    const url = new URL(rawUrl);
+    return (
+      url.protocol === "https:" &&
+      slackWebhookHosts.has(url.hostname.toLowerCase()) &&
+      url.pathname.startsWith("/services/") &&
+      !url.username &&
+      !url.password
+    );
+  } catch {
+    return false;
+  }
+}
+
+export function isOfficialDiscordWebhookUrl(rawUrl: string): boolean {
+  try {
+    const url = new URL(rawUrl);
+    return (
+      url.protocol === "https:" &&
+      discordWebhookHosts.has(url.hostname.toLowerCase()) &&
+      url.pathname.startsWith("/api/webhooks/") &&
+      !url.username &&
+      !url.password
+    );
+  } catch {
+    return false;
+  }
+}
+
 export function decryptReportShareToken(
   encrypted: string,
   secret: string,

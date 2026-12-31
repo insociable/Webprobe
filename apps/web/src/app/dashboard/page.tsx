@@ -12,6 +12,7 @@ export default async function DashboardPage() {
     createSiteHref,
     scansInProgress,
     majorFindings,
+    downSites,
     vulnerabilitySummary,
   } = await getWorkspaceOverview();
   const emailFallbackName = user.email.split("@")[0] ?? "";
@@ -67,6 +68,10 @@ export default async function DashboardPage() {
           <div className="am-metric-cell">
             <p className="am-metric-label">À corriger en priorité</p>
             <p className="am-metric-value">{majorFindings}</p>
+          </div>
+          <div className="am-metric-cell">
+            <p className="am-metric-label">Sites indisponibles</p>
+            <p className="am-metric-value">{downSites}</p>
           </div>
         </div>
       </section>
