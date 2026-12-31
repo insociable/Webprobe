@@ -40,7 +40,11 @@ while [[ $# -gt 0 ]]; do
 done
 
 webprobe_refuse_root
-webprobe_require_cmd curl systemctl ln mv readlink find sort
+if [[ "${WEBPROBE_DRY_RUN}" == "1" ]]; then
+  webprobe_require_cmd find sort awk readlink
+else
+  webprobe_require_cmd curl systemctl ln mv readlink find sort awk
+fi
 
 CURRENT_REAL="$(webprobe_current_target)"
 [[ -n "${CURRENT_REAL}" ]] || webprobe_die "current release symlink is missing"

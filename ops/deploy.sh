@@ -42,7 +42,11 @@ while [[ $# -gt 0 ]]; do
 done
 
 webprobe_refuse_root
-webprobe_require_cmd git pnpm curl sha256sum pg_dump systemctl ln mv readlink
+if [[ "${WEBPROBE_DRY_RUN}" == "1" ]]; then
+  webprobe_require_cmd git find sort awk readlink
+else
+  webprobe_require_cmd git pnpm curl sha256sum pg_dump systemctl ln mv readlink find sort awk
+fi
 
 if [[ -z "${SOURCE_DIR}" ]]; then
   SOURCE_DIR="$(cd "${SCRIPT_DIR}/.." && pwd)"

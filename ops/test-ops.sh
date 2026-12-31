@@ -20,8 +20,8 @@ if [[ "${EUID}" -eq 0 ]]; then
     fail "deploy.sh ran as root"
   fi
 else
-  "${ROOT}/ops/deploy.sh" --dry-run --source "${ROOT}" >/tmp/webprobe-deploy-dry-run.txt
-  grep -q "dry-run:" /tmp/webprobe-deploy-dry-run.txt || fail "dry-run produced no plan"
+  "${ROOT}/ops/deploy.sh" --dry-run --source "${ROOT}" >"${TMP}/deploy-dry-run.txt"
+  grep -q "dry-run:" "${TMP}/deploy-dry-run.txt" || fail "dry-run produced no plan"
 fi
 
 # Fake two releases and check rollback dry-run picks the previous one.
@@ -29,7 +29,7 @@ mkdir -p "${WEBPROBE_ROOT}/releases/aaaaaaaaaaaa" "${WEBPROBE_ROOT}/releases/bbb
 touch -d '2026-01-01 00:00:00 UTC' "${WEBPROBE_ROOT}/releases/aaaaaaaaaaaa"
 touch -d '2026-01-02 00:00:00 UTC' "${WEBPROBE_ROOT}/releases/bbbbbbbbbbbb"
 ln -sfn "${WEBPROBE_ROOT}/releases/bbbbbbbbbbbb" "${WEBPROBE_ROOT}/current"
-"${ROOT}/ops/rollback.sh" --dry-run >/tmp/webprobe-rollback-dry-run.txt
-grep -q "rollback_to=aaaaaaaaaaaa" /tmp/webprobe-rollback-dry-run.txt || fail "rollback did not select previous release"
+"${ROOT}/ops/rollback.sh" --dry-run >"${TMP}/rollback-dry-run.txt"
+grep -q "rollback_to=aaaaaaaaaaaa" "${TMP}/rollback-dry-run.txt" || fail "rollback did not select previous release"
 
 echo "ops tests ok"

@@ -94,6 +94,7 @@ webprobe_prune_releases() {
 
   [[ "${keep}" =~ ^[0-9]+$ && "${keep}" -ge 2 ]] || webprobe_die "WEBPROBE_RELEASE_KEEP must be an integer >= 2"
   current_real="$(webprobe_current_target)"
+  [[ -d "${WEBPROBE_RELEASES}" ]] || return 0
 
   mapfile -t dirs < <(find "${WEBPROBE_RELEASES}" -mindepth 1 -maxdepth 1 -type d -printf '%T@ %p\n' | sort -nr | awk '{print $2}')
   for dir in "${dirs[@]}"; do
