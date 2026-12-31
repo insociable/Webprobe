@@ -41,6 +41,7 @@ import { ReportRecommendationCounts } from "@/components/report-recommendation-c
 import { ReportSecurityHttp } from "@/components/report-security-http";
 import { ReportTechnicalDetails } from "@/components/report-technical-details";
 import { StandardPerformanceReport } from "@/components/standard-performance-report";
+import { ReportPlainSummary } from "@/components/report-plain-summary";
 import { ReportScorecard } from "@/components/report-scorecard";
 import { ReportSharePanel } from "./report-share-panel";
 import { FollowupPanel } from "./followup-panel";
@@ -480,6 +481,13 @@ export default async function ScanPage({
         <SiteVulnerabilityOverview
           observations={vulnerabilityOverview.observations}
           matches={vulnerabilityOverview.matches}
+        />
+      ) : null}
+
+      {details.scan.status === "completed" && !isDeepAudit ? (
+        <ReportPlainSummary
+          highOrCritical={reportSummary.highOrCritical}
+          total={reportSummary.total}
         />
       ) : null}
 
