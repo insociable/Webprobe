@@ -1,14 +1,14 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { authClient } from "@/lib/auth-client";
+import { authClient } from "../lib/auth-client";
 
 export function SignOutButton({ compact = false }: { compact?: boolean }) {
   const router = useRouter();
 
   async function signOut() {
     await authClient.signOut();
-    router.replace("/sign-in");
+    router.replace("/");
     router.refresh();
   }
 
@@ -22,7 +22,7 @@ export function SignOutButton({ compact = false }: { compact?: boolean }) {
           : "am-button-secondary w-full"
       }
     >
-      {compact ? "Quitter" : "Se déconnecter"}
+      Se déconnecter
     </button>
   );
 }

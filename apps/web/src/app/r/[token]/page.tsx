@@ -309,8 +309,8 @@ export default async function PublicReportPage({
           {findings.length === 0 ? (
             <div className="mt-6 border-l-2 border-[#51d3a5] bg-[#0d1715] p-6 text-[#a9cabb]">
               {hasIncompleteAnalysis
-                ? "Aucun problème détecté dans les données collectées. Certaines analyses sont partielles ou indisponibles : l’absence de finding ne vaut pas confirmation sur ces zones."
-                : "Aucun finding enregistré pour ce scan."}
+                ? "Aucun problème détecté dans les données collectées. Certaines analyses sont partielles ou indisponibles : l’absence de constat ne vaut pas confirmation sur ces zones."
+                : "Aucun constat enregistré pour ce scan."}
             </div>
           ) : (
             <div className="mt-6 space-y-4">

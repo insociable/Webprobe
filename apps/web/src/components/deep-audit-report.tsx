@@ -67,7 +67,9 @@ function humanizeIdentifier(value: string): string {
     .replace(/^deep-/, "")
     .replace(/[-_]+/g, " ")
     .trim();
-  return text ? text.charAt(0).toUpperCase() + text.slice(1) : "Contrôle Deep";
+  return text
+    ? text.charAt(0).toUpperCase() + text.slice(1)
+    : "Contrôle approfondi";
 }
 
 function presentationFor(checkId: string): CheckPresentation {
@@ -93,7 +95,7 @@ function presentationFor(checkId: string): CheckPresentation {
       category: "Performance",
       title: "Performance observée",
       description:
-        "Mesures de laboratoire, indépendantes du Score Deep de sécurité.",
+        "Mesures de laboratoire, indépendantes du score de l’audit approfondi.",
     };
   const id = checkId.toLowerCase();
   const candidates: Array<[string[], string]> = [
@@ -130,7 +132,8 @@ const reasonLabels: Record<string, { title: string; detail: string }> = {
   },
   "authorization-unavailable": {
     title: "Autorisation indisponible",
-    detail: "L’autorisation Deep n’était plus valide au moment du contrôle.",
+    detail:
+      "L’autorisation de l’audit approfondi n’était plus valide au moment du contrôle.",
   },
   "observation-evidence-limited": {
     title: "Preuves partiellement observées",
@@ -166,7 +169,7 @@ const reasonLabels: Record<string, { title: string; detail: string }> = {
   "budget-time": {
     title: "Temps d’analyse maximal atteint",
     detail:
-      "Le budget de durée du Deep a été atteint avant la fin de toutes les observations.",
+      "Le budget de durée de l’audit approfondi a été atteint avant la fin de toutes les observations.",
   },
   "budget-bytes-transferred": {
     title: "Volume maximal atteint",
@@ -179,7 +182,8 @@ const reasonLabels: Record<string, { title: string; detail: string }> = {
   },
   "budget-http-requests": {
     title: "Limite de requêtes HTTP atteinte",
-    detail: "Le nombre maximal de requêtes HTTP du Deep a été atteint.",
+    detail:
+      "Le nombre maximal de requêtes HTTP de l’audit approfondi a été atteint.",
   },
   "scan-interrupted": {
     title: "Analyse interrompue",
@@ -309,7 +313,7 @@ export function DeepAuditReport({
       <div className="mt-3 flex flex-col gap-4 lg:flex-row lg:items-end lg:justify-between">
         <div>
           <h2 className="text-2xl font-semibold tracking-[-0.03em]">
-            Synthèse Deep
+            Synthèse de l’audit approfondi
           </h2>
           <p className="mt-2 max-w-3xl text-base leading-6 text-white/50">
             WebProbe analyse le domaine vérifié avec des transports HTTP et
@@ -330,7 +334,7 @@ export function DeepAuditReport({
         <div className="flex flex-col gap-2 sm:flex-row sm:items-end sm:gap-4">
           <div>
             <p className="text-sm uppercase tracking-[0.12em] text-white/40">
-              Score Deep · règles v{score.rulesVersion}
+              Score de l’audit approfondi · règles v{score.rulesVersion}
             </p>
             <p className="mt-1 text-3xl font-semibold tracking-[-0.04em]">
               {status === "completed" && score.value !== null
@@ -437,7 +441,7 @@ export function DeepAuditReport({
               <p className="text-white/55">
                 {status === "queued" || status === "running"
                   ? "Les résultats apparaîtront ici au fur et à mesure de l’analyse."
-                  : "Aucun contrôle Deep n’a été enregistré."}
+                  : "Aucun contrôle de l’audit approfondi n’a été enregistré."}
               </p>
             </div>
           ) : (
@@ -551,7 +555,7 @@ export function DeepAuditReport({
                               const code =
                                 typeof finding.code === "string"
                                   ? finding.code
-                                  : "finding";
+                                  : "constat";
                               const recommendation =
                                 typeof finding.recommendation === "string"
                                   ? safeDisplayText(finding.recommendation)
@@ -712,8 +716,8 @@ export function DeepAuditReport({
       </div>
 
       <p className="mt-7 max-w-4xl text-sm leading-5 text-white/35">
-        Limites : l’audit Deep reste non destructif. Les destinations hors du
-        domaine autorisé, les protocoles non prévus et les opérations réseau
+        Limites : l’audit approfondi reste non destructif. Les destinations hors
+        du domaine autorisé, les protocoles non prévus et les opérations réseau
         dépassant les budgets sont bloqués par conception.
       </p>
     </section>

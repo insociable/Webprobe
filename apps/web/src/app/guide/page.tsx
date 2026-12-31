@@ -10,7 +10,7 @@ const steps = [
   },
   {
     number: "02",
-    title: "Lancer un Public Audit",
+    title: "Lancer un audit public",
     text: "Le premier audit peut être lancé sans vérification DNS. Il reste passif, borné et limité aux ressources publiques autorisées.",
   },
   {

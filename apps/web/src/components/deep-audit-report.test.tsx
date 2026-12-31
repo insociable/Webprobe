@@ -195,7 +195,7 @@ describe("Deep audit report rendering", () => {
     expect(html).toContain("Aucune CSP observée.");
     expect(html).toContain("Aucune CSP appliquée n&#x27;a été observée.");
     expect(html).not.toContain("Aucun point nécessitant une action");
-    expect(html).toContain("Score Deep");
+    expect(html).toContain("Score de l’audit approfondi");
     expect(html).toContain("/ 100");
     expect(html).toContain("Le diagnostic de la CSP figure dans le contrôle");
     expect(html).toContain("Couverture à vérifier");

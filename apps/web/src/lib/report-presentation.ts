@@ -68,13 +68,13 @@ const exactFindingImpact: Record<string, string> = {
   "accessibility.page-has-heading-one":
     "L’absence de titre principal H1 rend la structure générale de la page moins explicite pour les visiteurs et les technologies d’assistance.",
   "accessibility.landmark-unique":
-    "Des zones structurelles identiques et non distinguées rendent la navigation par landmarks ambiguë pour les utilisateurs de lecteurs d’écran.",
+    "Des zones structurelles identiques et non distinguées rendent la navigation par zones de repère ambiguë pour les utilisateurs de lecteurs d’écran.",
   "security-header.csp.missing":
     "Sans Content-Security-Policy, le navigateur dispose de moins de garde-fous pour limiter les sources de scripts, styles et contenus pouvant s’exécuter ou se charger.",
   "security-header.hsts.missing":
-    "Sans HSTS, un navigateur n’est pas explicitement forcé à réutiliser HTTPS lors des visites suivantes, ce qui réduit la protection contre certains scénarios de downgrade.",
+    "Sans HSTS, un navigateur n’est pas explicitement forcé à réutiliser HTTPS lors des visites suivantes, ce qui réduit la protection contre certains scénarios de rétrogradation vers HTTP.",
   "security-header.x-frame-options.missing":
-    "Sans protection contre l’encapsulation en iframe, la page est davantage exposée aux scénarios de clickjacking si aucune directive CSP équivalente n’est définie.",
+    "Sans protection contre l’encapsulation en iframe, la page est davantage exposée aux scénarios de détournement de clic si aucune directive CSP équivalente n’est définie.",
   "security-header.permissions-policy.missing":
     "Sans Permissions-Policy, les fonctionnalités sensibles du navigateur ne sont pas explicitement restreintes aux seuls usages nécessaires au site.",
   "seo.noindex":

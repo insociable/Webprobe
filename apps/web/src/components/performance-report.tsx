@@ -260,8 +260,8 @@ export function PerformanceReport({ observation }: { observation: unknown }) {
       </details>
       <p className="text-xs text-white/45">
         Mesures de page et de fenêtre, sans données terrain ni validation
-        globale des Core Web Vitals. La performance n’entre pas dans le Score
-        Deep de sécurité.
+        globale des Core Web Vitals. La performance n’entre pas dans le Score de
+        l’audit approfondi.
       </p>
     </div>
   );

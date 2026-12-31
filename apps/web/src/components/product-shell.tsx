@@ -59,12 +59,12 @@ export function WorkspaceShell({ children, trail = [] }: WorkspaceShellProps) {
         <div className="mt-auto space-y-4 border-t border-[#20283a] pt-5">
           <ThemeToggle />
           <div className="flex items-center gap-2 px-2 text-[11px] text-[#6f7b91]">
-            <a
+            <Link
               className="underline underline-offset-4"
-              href="/api/health/ready"
+              href="/etat-du-service"
             >
               État du service
-            </a>
+            </Link>
           </div>
           <WorkspaceAccountMenu />
         </div>
@@ -117,17 +117,21 @@ export function WorkspaceShell({ children, trail = [] }: WorkspaceShellProps) {
             <div className="lg:hidden">
               <ThemeToggle compact />
             </div>
+            <Link
+              href="/"
+              className="text-xs text-[#aab5c9] underline underline-offset-4 hover:text-white"
+            >
+              Retour au site
+            </Link>
             <div className="hidden items-center gap-2 text-xs text-[#7f8a9f] sm:flex">
-              <a
+              <Link
                 className="underline underline-offset-4"
-                href="/api/health/ready"
+                href="/etat-du-service"
               >
                 État du service
-              </a>
+              </Link>
             </div>
-            <div className="lg:hidden">
-              <SignOutButton compact />
-            </div>
+            <SignOutButton compact />
           </div>
         </header>
         <nav aria-label="Navigation mobile" className="am-mobile-nav lg:hidden">

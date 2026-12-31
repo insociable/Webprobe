@@ -239,7 +239,7 @@ export function ReportScorecard({
               </h2>
             </div>
             <span className="text-xs text-[#aab5c9]">
-              Report V2 · {scorecard.version}
+              Rapport · {scorecard.version}
             </span>
           </div>
 
