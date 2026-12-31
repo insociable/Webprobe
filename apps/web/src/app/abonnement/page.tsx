@@ -15,6 +15,7 @@ import { getUserMemberships } from "@/lib/membership-context";
 import { getCurrentSession } from "@/lib/current-session";
 import { billingConfig, acceptsSubscriptions } from "@/lib/billing-config";
 import { db } from "@/lib/database";
+import { legalPagesEnabled } from "@/lib/legal-pages";
 import { billingAction } from "./actions";
 
 export const metadata: Metadata = {
@@ -224,6 +225,19 @@ export default async function Subscription({
         >
           Consulter un exemple de bilan mensuel
         </Link>
+        {legalPagesEnabled() ? (
+          <p className="text-sm leading-6 text-[var(--muted-strong)]">
+            Les conditions de l’offre sont décrites dans les{" "}
+            <Link href="/cgu" className="underline">
+              CGU
+            </Link>{" "}
+            et la{" "}
+            <Link href="/confidentialite" className="underline">
+              politique de confidentialité
+            </Link>
+            .
+          </p>
+        ) : null}
       </div>
     </WorkspaceShell>
   );

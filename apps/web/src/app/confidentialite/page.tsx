@@ -1,5 +1,8 @@
 import type { Metadata } from "next";
+import { requireLegalPagesEnabled } from "../../lib/legal-pages";
 import { LegalPage, LegalPlaceholder } from "../../components/legal-page";
+
+export const dynamic = "force-dynamic";
 
 export const metadata: Metadata = {
   title: "Politique de confidentialité | WebProbe",
@@ -9,6 +12,7 @@ export const metadata: Metadata = {
 };
 
 export default function ConfidentialitePage() {
+  requireLegalPagesEnabled();
   return (
     <LegalPage kicker="Vie privée" title="Politique de confidentialité">
       <section>
@@ -92,6 +96,25 @@ export default function ConfidentialitePage() {
       </section>
       <section>
         <h2 className="text-xl font-semibold text-[var(--foreground)]">
+          Hébergement et sous-traitants
+        </h2>
+        <p className="mt-3">
+          Les données du service sont hébergées en France. L’identité et
+          l’adresse de l’hébergeur restent{" "}
+          <LegalPlaceholder>nom et adresse de l’hébergeur</LegalPlaceholder>.
+        </p>
+        <p className="mt-3">
+          Cloudflare assure le reverse proxy et la terminaison TLS. Le
+          prestataire d’e-mails et Stripe peuvent traiter certaines données hors
+          de l’Union européenne. Les garanties de transfert applicables sont{" "}
+          <LegalPlaceholder>
+            garanties de transfert hors Union européenne
+          </LegalPlaceholder>
+          .
+        </p>
+      </section>
+      <section>
+        <h2 className="text-xl font-semibold text-[var(--foreground)]">
           Durées de conservation
         </h2>
         <ul className="mt-3 list-disc space-y-2 pl-5">
@@ -105,7 +128,10 @@ export default function ConfidentialitePage() {
             Les fenêtres d’affichage de 30 jours ou 6 mois ne sont pas des
             délais de suppression.
           </li>
-          <li>Sauvegardes chiffrées : 14 jours par défaut.</li>
+          <li>
+            Les sauvegardes sont conservées pour une durée limitée et protégées
+            par des accès restreints.
+          </li>
         </ul>
       </section>
       <section>

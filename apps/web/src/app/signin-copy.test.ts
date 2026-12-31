@@ -4,7 +4,7 @@ import { describe, expect, it } from "vitest";
 describe("sign-in and onboarding copy", () => {
   it("explains email-code login without changing the OTP flow", () => {
     const signIn = readFileSync(
-      new URL("./sign-in/page.tsx", import.meta.url),
+      new URL("./sign-in/sign-in-client.tsx", import.meta.url),
       "utf8",
     );
     const onboarding = readFileSync(

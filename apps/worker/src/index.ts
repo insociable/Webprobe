@@ -4,6 +4,7 @@ import pino from "pino";
 import { SCAN_QUEUE_NAME, type ScanJob } from "@agency-saas/contracts";
 import { closeDatabase, getDatabase } from "./database.js";
 import { startArtifactCleanupCoordinator } from "./artifact-cleanup.js";
+import { startStripeCustomerCleanupCoordinator } from "./stripe-customer-cleanup.js";
 import { startNotificationDeliveryCoordinator } from "./notification-delivery.js";
 import { sendScanNotificationEmail } from "./notification-email.js";
 import { startWorkerObservability } from "./observability.js";
@@ -282,6 +283,9 @@ const observabilityCoordinator = startWorkerObservability({
 });
 
 const artifactCleanupCoordinator = startArtifactCleanupCoordinator({ logger });
+const stripeCustomerCleanupCoordinator = startStripeCustomerCleanupCoordinator({
+  logger,
+});
 
 const publicAuditRetentionPolicy = getPublicAuditRetentionPolicy();
 const publicAuditRetentionCoordinator = startPublicAuditRetentionCoordinator({
@@ -300,6 +304,7 @@ async function shutdown(signal: string): Promise<void> {
   for (const controller of activeDeepJobs) controller.abort();
   await observabilityCoordinator.stop();
   await artifactCleanupCoordinator.stop();
+  await stripeCustomerCleanupCoordinator.stop();
   await publicAuditRetentionCoordinator.stop();
   await vulnerabilitySyncCoordinator.stop();
   await schedulerCoordinator.stop();

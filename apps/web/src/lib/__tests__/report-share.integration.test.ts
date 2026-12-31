@@ -513,4 +513,24 @@ describeDatabase("shareable scan reports", () => {
       await cleanup(f);
     }
   });
+
+  it("does not expose a shared report for an unfinished scan", async () => {
+    const f = await fixture();
+    const previousSecret = process.env.REPORT_TOKEN_SECRET;
+    process.env.REPORT_TOKEN_SECRET =
+      "report-test-secret-that-is-at-least-thirty-two-characters";
+    try {
+      await db
+        .update(scans)
+        .set({ status: "running", completedAt: null })
+        .where(eq(scans.id, f.scanId));
+      await expect(
+        createReportShare(f.ownerId, f.organizationId, f.siteId, f.scanId),
+      ).rejects.toBeInstanceOf(OrganizationAccessError);
+    } finally {
+      if (previousSecret === undefined) delete process.env.REPORT_TOKEN_SECRET;
+      else process.env.REPORT_TOKEN_SECRET = previousSecret;
+      await cleanup(f);
+    }
+  });
 });

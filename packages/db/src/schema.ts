@@ -1526,3 +1526,66 @@ export const siteAlertThresholds = pgTable(
     ),
   ],
 );
+
+// Survives account deletion. Stores a hash of the user id, never the email.
+export const accountRightsAudit = pgTable(
+  "account_rights_audit",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    eventType: text("event_type").notNull(),
+    userIdHash: text("user_id_hash").notNull(),
+    result: text("result").notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true })
+      .defaultNow()
+      .notNull(),
+  },
+  (table) => [
+    index("account_rights_audit_created_idx").on(table.createdAt, table.id),
+    check(
+      "account_rights_audit_event_type",
+      sql`${table.eventType} in ('export', 'deletion')`,
+    ),
+    check(
+      "account_rights_audit_result",
+      sql`${table.result} in ('success', 'refused', 'failed')`,
+    ),
+    check(
+      "account_rights_audit_user_id_hash",
+      sql`${table.userIdHash} ~ '^[a-f0-9]{64}$'`,
+    ),
+  ],
+);
+
+// No foreign keys: Stripe cleanup must survive organization deletion.
+export const stripeCustomerCleanupTasks = pgTable(
+  "stripe_customer_cleanup_tasks",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    customerId: text("customer_id").notNull(),
+    attempts: integer("attempts").default(0).notNull(),
+    lastErrorCode: text("last_error_code"),
+    nextAttemptAt: timestamp("next_attempt_at", { withTimezone: true })
+      .defaultNow()
+      .notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true })
+      .defaultNow()
+      .notNull(),
+  },
+  (table) => [
+    uniqueIndex("stripe_customer_cleanup_tasks_customer_unique").on(
+      table.customerId,
+    ),
+    index("stripe_customer_cleanup_tasks_due_idx").on(
+      table.nextAttemptAt,
+      table.id,
+    ),
+    check(
+      "stripe_customer_cleanup_tasks_attempts_nonnegative",
+      sql`${table.attempts} >= 0`,
+    ),
+    check(
+      "stripe_customer_cleanup_tasks_customer_id_not_blank",
+      sql`length(btrim(${table.customerId})) > 0`,
+    ),
+  ],
+);

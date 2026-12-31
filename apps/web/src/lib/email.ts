@@ -39,3 +39,19 @@ export async function sendAuthOtpEmail(input: {
     text: `Votre code est : ${input.otp}\n\nCe code expire dans 5 minutes.\n`,
   });
 }
+
+export async function sendAccountDeletionOtpEmail(input: {
+  email: string;
+  otp: string;
+}): Promise<void> {
+  await transporter.sendMail({
+    from: process.env.SMTP_FROM ?? "no-reply@agency-monitor.local",
+    to: input.email,
+    subject: "Code pour supprimer votre compte WebProbe",
+    text:
+      "Vous avez demandé la suppression définitive de votre compte WebProbe.\n\n" +
+      `Votre code est : ${input.otp}\n\n` +
+      "Ce code expire dans 5 minutes et ne sert qu’à confirmer cette suppression.\n" +
+      "Si vous n’êtes pas à l’origine de cette demande, ignorez ce message.\n",
+  });
+}

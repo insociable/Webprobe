@@ -13,6 +13,14 @@ describe("scan retry classification", () => {
       retryable: false,
       code: "target-mismatch",
     });
+    expect(
+      classifyScanError(
+        new ScanContextError("Scan context does not exist", "scan-not-found"),
+      ),
+    ).toEqual({
+      retryable: false,
+      code: "scan-not-found",
+    });
   });
 
   it("does not retry invalid job payloads", () => {
