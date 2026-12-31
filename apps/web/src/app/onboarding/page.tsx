@@ -30,12 +30,12 @@ export default async function OnboardingPage({
       <section className="max-w-3xl">
         <p className="am-kicker">Première mise en route</p>
         <h1 className="mt-4 text-4xl font-semibold tracking-[-0.045em] sm:text-5xl">
-          Finalisez votre profil.
+          Comment devons-nous vous appeler ?
         </h1>
         <p className="mt-4 max-w-2xl leading-7 text-[#8793a8]">
           Le compte <span className="text-[#c5cedd]">{session.user.email}</span>{" "}
-          est vérifié. Choisissez simplement le nom affiché dans votre portail.
-          Vous pourrez ensuite ajouter votre premier site.
+          est vérifié. Indiquez le nom à afficher. L’étape suivante sera
+          d’ajouter l’adresse de votre site.
         </p>
       </section>
 
@@ -52,9 +52,9 @@ export default async function OnboardingPage({
               Votre identité
             </h2>
             <p className="mt-3 leading-7 text-[#7f8a9f]">
-              Ce nom sera utilisé dans l’interface. Vous pourrez ensuite ajouter
-              votre premier site et lancer immédiatement un audit public, sans
-              vérification DNS.
+              Ce nom apparaît dans votre espace. Ensuite, ajoutez votre site :
+              le premier audit peut démarrer tout de suite, sans modification
+              DNS.
             </p>
             <OrganizationForm
               showPlans={showPlans}
