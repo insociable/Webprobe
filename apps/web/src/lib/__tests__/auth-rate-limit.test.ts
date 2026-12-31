@@ -1,6 +1,8 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
+  AUTH_RATE_LIMIT_MEMORY_MAX,
   authRateLimitKey,
+  authRateLimitMemorySizeForTests,
   consumeAuthRateLimit,
   isAuthRateLimitedPath,
   resetAuthRateLimitMemoryForTests,
@@ -59,6 +61,22 @@ describe("auth rate limit", () => {
     await expect(consumeAuthRateLimit("down")).resolves.toMatchObject({
       allowed: false,
     });
+    expect(error).toHaveBeenCalled();
+  });
+
+  it("purges expired in-process counters and caps store size", async () => {
+    const error = vi.spyOn(console, "error").mockImplementation(() => {});
+    increment.mockResolvedValue(null);
+
+    await consumeAuthRateLimit("expired", 0);
+    expect(authRateLimitMemorySizeForTests()).toBe(1);
+    await consumeAuthRateLimit("fresh");
+    expect(authRateLimitMemorySizeForTests()).toBe(1);
+
+    for (let i = 0; i < AUTH_RATE_LIMIT_MEMORY_MAX + 25; i += 1) {
+      await consumeAuthRateLimit(`cap-${i}`);
+    }
+    expect(authRateLimitMemorySizeForTests()).toBe(AUTH_RATE_LIMIT_MEMORY_MAX);
     expect(error).toHaveBeenCalled();
   });
 });

@@ -53,14 +53,30 @@ webprobe_restart_app() {
 webprobe_smoke() {
   local path
   local url
+  local status
+  local host="${WEBPROBE_SMOKE_HOST:-webprobe.fr}"
   if [[ "${WEBPROBE_DRY_RUN}" == "1" ]]; then
     echo "dry-run: smoke ${WEBPROBE_SMOKE_BASE}"
     return 0
   fi
   for path in / /sign-in /etat-du-service /robot /api/health/ready; do
     url="${WEBPROBE_SMOKE_BASE}${path}"
-    curl -fsS -o /dev/null --max-time 20 "${url}" || return 1
+    curl -fsS -H "Host: ${host}" -o /dev/null --max-time 20 "${url}" || return 1
   done
+
+  url="${WEBPROBE_SMOKE_BASE}/api/auth/sign-in/email-otp"
+  status="$(
+    curl -sS -o /dev/null -w '%{http_code}' --max-time 20 \
+      -H "Host: ${host}" \
+      -H "Content-Type: application/json" \
+      -X POST \
+      --data '{}' \
+      "${url}"
+  )" || return 1
+  if [[ ! "${status}" =~ ^4[0-9][0-9]$ ]]; then
+    echo "auth smoke expected HTTP 4xx from ${url}, got ${status}" >&2
+    return 1
+  fi
 }
 
 webprobe_backup_db() {
