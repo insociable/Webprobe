@@ -91,10 +91,27 @@ export function invitationAcceptUrl(token: string): string {
   return url.toString();
 }
 
+function normalizeOrganizationId(organizationId: string): string {
+  return organizationId.trim().toLowerCase();
+}
+
 function isProtectedOwnerOrganization(organizationId: string): boolean {
   const ownerOrganizationId =
-    process.env.WEBPROBE_OWNER_ORGANIZATION_ID?.trim();
-  return Boolean(ownerOrganizationId && organizationId === ownerOrganizationId);
+    process.env.WEBPROBE_OWNER_ORGANIZATION_ID?.trim().toLowerCase();
+  return Boolean(
+    ownerOrganizationId &&
+      normalizeOrganizationId(organizationId) === ownerOrganizationId,
+  );
+}
+
+async function lockOrganization(
+  tx: Pick<typeof db, "execute">,
+  organizationId: string,
+): Promise<void> {
+  const normalized = normalizeOrganizationId(organizationId);
+  await tx.execute(
+    sql`select pg_advisory_xact_lock(hashtext(${normalized})::bigint)`,
+  );
 }
 
 async function requireRateLimit(
@@ -297,9 +314,7 @@ export async function inviteOrganizationMember(input: {
 
   try {
     await db.transaction(async (tx) => {
-      await tx.execute(
-        sql`select pg_advisory_xact_lock(hashtext(${input.organizationId})::bigint)`,
-      );
+      await lockOrganization(tx, input.organizationId);
 
       const [existingMember] = await tx
         .select({ id: memberships.id })
@@ -429,10 +444,11 @@ export async function resendOrganizationInvitation(input: {
 
   const token = newInvitationToken();
   const tokenHash = hashInvitationToken(token);
-  const now = new Date();
-  const expiresAt = new Date(now.getTime() + INVITE_TTL_MS);
 
   const invitation = await db.transaction(async (tx) => {
+    await lockOrganization(tx, input.organizationId);
+    const now = new Date();
+    const expiresAt = new Date(now.getTime() + INVITE_TTL_MS);
     const [row] = await tx
       .select()
       .from(organizationInvitations)
@@ -463,7 +479,7 @@ export async function resendOrganizationInvitation(input: {
         lastSentAt: now,
       })
       .where(eq(organizationInvitations.id, row.id));
-    return row;
+    return { ...row, resentExpiresAt: expiresAt };
   });
 
   try {
@@ -472,7 +488,7 @@ export async function resendOrganizationInvitation(input: {
       organizationName: access.organizationName,
       roleLabel: organizationRoleLabel(invitation.role),
       acceptUrl: invitationAcceptUrl(token),
-      expiresAt,
+      expiresAt: invitation.resentExpiresAt,
     });
   } catch (error) {
     await recordOrganizationAudit({
@@ -605,9 +621,7 @@ async function consumeInvitation(input: {
       throw new OrganizationInvitationError("Invalid invitation", "invalid");
     }
 
-    await tx.execute(
-      sql`select pg_advisory_xact_lock(hashtext(${row.organizationId})::bigint)`,
-    );
+    await lockOrganization(tx, row.organizationId);
 
     if (isProtectedOwnerOrganization(row.organizationId)) {
       throw new OrganizationInvitationError("Invalid invitation", "invalid");
@@ -742,9 +756,7 @@ export async function changeOrganizationMemberRole(input: {
 
   try {
     await db.transaction(async (tx) => {
-      await tx.execute(
-        sql`select pg_advisory_xact_lock(hashtext(${input.organizationId})::bigint)`,
-      );
+      await lockOrganization(tx, input.organizationId);
       const [target] = await tx
         .select()
         .from(memberships)
@@ -833,9 +845,7 @@ export async function removeOrganizationMember(input: {
 
   try {
     await db.transaction(async (tx) => {
-      await tx.execute(
-        sql`select pg_advisory_xact_lock(hashtext(${input.organizationId})::bigint)`,
-      );
+      await lockOrganization(tx, input.organizationId);
       const [target] = await tx
         .select()
         .from(memberships)

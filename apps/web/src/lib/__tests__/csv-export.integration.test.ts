@@ -113,6 +113,17 @@ describeDatabase("CSV export tenant isolation", () => {
       separator: ";",
     });
     expect(memberSitesCsv.body).toContain("csv.example");
+    expect(memberSitesCsv.body).not.toContain("Secret site");
+    expect(memberSitesCsv.body).not.toContain("secret.example");
+    expect(memberSitesCsv.body).not.toContain("Other CSV Org");
+
+    await expect(
+      exportOrganizationSitesCsv({
+        userId: memberId,
+        organizationId: otherOrganizationId,
+        separator: ";",
+      }),
+    ).rejects.toBeInstanceOf(OrganizationAccessError);
 
     await expect(
       exportOrganizationSitesCsv({
@@ -140,6 +151,18 @@ describeDatabase("CSV export tenant isolation", () => {
       separator: ";",
     });
     expect(memberFindingsCsv.body).toContain("Gravité");
+    expect(memberFindingsCsv.body).not.toContain("Secret site");
+    expect(memberFindingsCsv.body).not.toContain("secret.example");
+
+    await expect(
+      exportScanFindingsCsv({
+        userId: memberId,
+        organizationId: otherOrganizationId,
+        siteId: otherSiteId,
+        scanId,
+        separator: ";",
+      }),
+    ).rejects.toBeInstanceOf(OrganizationAccessError);
 
     await expect(
       exportScanFindingsCsv({
