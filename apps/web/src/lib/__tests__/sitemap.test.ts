@@ -11,6 +11,7 @@ describe("sitemap legal pages", () => {
     expect(sitemap().map((entry) => entry.url)).toEqual([
       "https://webprobe.fr/exemple",
       "https://webprobe.fr/",
+      "https://webprobe.fr/robot",
     ]);
   });
 
@@ -19,6 +20,7 @@ describe("sitemap legal pages", () => {
     expect(sitemap().map((entry) => entry.url)).toEqual([
       "https://webprobe.fr/exemple",
       "https://webprobe.fr/",
+      "https://webprobe.fr/robot",
       "https://webprobe.fr/mentions-legales",
       "https://webprobe.fr/confidentialite",
       "https://webprobe.fr/cgu",

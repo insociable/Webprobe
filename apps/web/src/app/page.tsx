@@ -287,6 +287,9 @@ export default async function Home() {
             <a href="/etat-du-service" className="underline">
               État du service
             </a>
+            <a href="/robot" className="underline">
+              Robot d’exploration
+            </a>
           </div>
         </details>
         <div className="md:hidden">

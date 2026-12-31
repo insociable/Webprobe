@@ -167,7 +167,7 @@ describeIntegration("scan dispatch transactional outbox", () => {
       });
       expect(delivered).toHaveLength(1);
       expect(delivered[0]?.profile).toMatchObject({
-        maxPages: 15,
+        maxPages: 25,
         navigationTimeoutMs: 20_000,
         checkAccessibility: true,
         captureScreenshots: true,

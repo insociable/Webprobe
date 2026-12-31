@@ -292,7 +292,7 @@ describe("isolated browser runtime", () => {
     expect(contextOptions).toMatchObject({
       acceptDownloads: false,
       serviceWorkers: "block",
-      userAgent: "AgencyMonitor/1.0",
+      userAgent: "WebProbe/0.1.0 (+https://webprobe.fr/robot)",
     });
     expect(launchOptions?.args).toEqual(
       expect.arrayContaining([

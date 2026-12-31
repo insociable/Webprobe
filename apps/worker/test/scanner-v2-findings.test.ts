@@ -182,4 +182,90 @@ describe("scanner v2 finding integration", () => {
     expect(serialized).not.toContain("example.com/private");
     expect(serialized).not.toContain("userAgent");
   });
+
+  it("persists per-URL failure reasons without dropping compact aggregates", () => {
+    const fixture = scannerV2Fixture();
+    fixture.crawl.urls = [
+      {
+        url: "https://example.com/missing",
+        urlKey: "missing",
+        origin: "https://example.com",
+        sourcePageUrls: ["https://example.com/"],
+        duplicateDiscoveryCount: 0,
+        state: "visited",
+        exclusionReason: null,
+        failureReason: "http-4xx",
+        finalUrl: "https://example.com/missing",
+        statusCode: 404,
+      },
+    ];
+    expect(summarizeScannerV2(fixture).crawl.pageFailures).toEqual([
+      {
+        url: "https://example.com/missing",
+        failureReason: "http-4xx",
+        statusCode: 404,
+      },
+    ]);
+  });
+
+  it("drops non-HTML failures and ranks real errors ahead of robots blocks", () => {
+    const fixture = scannerV2Fixture();
+    fixture.crawl.urls = [
+      {
+        url: "https://example.com/app.js",
+        urlKey: "js",
+        origin: "https://example.com",
+        sourcePageUrls: [],
+        duplicateDiscoveryCount: 0,
+        state: "ignored",
+        exclusionReason: "non-html",
+        failureReason: "non-html",
+        finalUrl: null,
+        statusCode: null,
+      },
+      {
+        url: "https://example.com/prive/",
+        urlKey: "prive",
+        origin: "https://example.com",
+        sourcePageUrls: [],
+        duplicateDiscoveryCount: 0,
+        state: "not-visited",
+        exclusionReason: "robots-disallowed",
+        failureReason: "robots-blocked",
+        finalUrl: null,
+        statusCode: null,
+      },
+      {
+        url: `https://example.com/${"a".repeat(3_000)}`,
+        urlKey: "slow",
+        origin: "https://example.com",
+        sourcePageUrls: [],
+        duplicateDiscoveryCount: 0,
+        state: "navigation-failed",
+        exclusionReason: null,
+        failureReason: "timeout",
+        finalUrl: null,
+        statusCode: null,
+      },
+      {
+        url: "https://example.com/broken",
+        urlKey: "broken",
+        origin: "https://example.com",
+        sourcePageUrls: [],
+        duplicateDiscoveryCount: 0,
+        state: "navigation-failed",
+        exclusionReason: null,
+        failureReason: "navigation-failed",
+        finalUrl: null,
+        statusCode: null,
+      },
+    ];
+    const failures = summarizeScannerV2(fixture).crawl.pageFailures ?? [];
+    expect(failures.map((item) => item.failureReason)).toEqual([
+      "navigation-failed",
+      "timeout",
+      "robots-blocked",
+    ]);
+    expect(failures[1]?.url.length).toBe(2_048);
+  });
 });

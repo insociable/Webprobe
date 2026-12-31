@@ -30,6 +30,14 @@ export type ScannerV2PersistentSummary = {
     budgetReached: boolean;
     robotsRestricted: boolean;
     robotsPolicyUnavailable: boolean;
+    timeBudgetReached?: boolean;
+    startDocumentTooLarge?: boolean;
+    durationMs?: number;
+    pageFailures?: Array<{
+      url: string;
+      failureReason: string;
+      statusCode: number | null;
+    }>;
   };
   network: {
     issueCount: number;
@@ -308,6 +316,41 @@ export function summarizeScannerV2(
       budgetReached: scannerV2.crawl.budgetReached,
       robotsRestricted: scannerV2.crawl.robotsRestricted,
       robotsPolicyUnavailable: scannerV2.crawl.robotsPolicyUnavailable,
+      ...(scannerV2.crawl.timeBudgetReached ? { timeBudgetReached: true } : {}),
+      ...(scannerV2.crawl.startDocumentTooLarge
+        ? { startDocumentTooLarge: true }
+        : {}),
+      ...(typeof scannerV2.crawl.durationMs === "number"
+        ? { durationMs: scannerV2.crawl.durationMs }
+        : {}),
+      ...(() => {
+        const rank: Record<string, number> = {
+          "navigation-failed": 0,
+          timeout: 1,
+          "http-5xx": 2,
+          "http-4xx": 3,
+          "too-large": 4,
+          "robots-blocked": 5,
+        };
+        const pageFailures = scannerV2.crawl.urls
+          .filter(
+            (entry) =>
+              entry.failureReason && entry.failureReason !== "non-html",
+          )
+          .sort((left, right) => {
+            const leftRank = rank[left.failureReason ?? ""] ?? 9;
+            const rightRank = rank[right.failureReason ?? ""] ?? 9;
+            if (leftRank !== rightRank) return leftRank - rightRank;
+            return left.url.localeCompare(right.url);
+          })
+          .slice(0, 60)
+          .map((entry) => ({
+            url: entry.url.slice(0, 2_048),
+            failureReason: entry.failureReason as string,
+            statusCode: entry.statusCode,
+          }));
+        return pageFailures.length > 0 ? { pageFailures } : {};
+      })(),
     },
     network: {
       issueCount: scannerV2.network.issues.length,

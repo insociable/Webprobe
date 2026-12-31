@@ -1,3 +1,8 @@
+import {
+  canonicalizeCrawlUrl,
+  isNonHtmlAssetUrl,
+} from "../crawler/url-normalize.js";
+import type { PageFailureReason } from "../crawler/page-errors.js";
 import { observeUrl, type ObservedUrl } from "./url.js";
 
 export type CrawlExclusionReason =
@@ -7,7 +12,9 @@ export type CrawlExclusionReason =
   | "external-origin"
   | "duplicate"
   | "page-budget"
-  | "robots-disallowed";
+  | "robots-disallowed"
+  | "non-html"
+  | "time-budget";
 
 export type CrawlCandidate = ObservedUrl & {
   navigationUrl: string;
@@ -36,6 +43,7 @@ export type CrawlUrlObservation = {
   duplicateDiscoveryCount: number;
   state: CrawlEntryState;
   exclusionReason: CrawlExclusionReason | null;
+  failureReason: PageFailureReason | null;
   finalUrl: string | null;
   statusCode: number | null;
 };
@@ -58,6 +66,9 @@ export type CrawlCoverage = {
   malformedUrlCount: number;
   robotsRestricted: boolean;
   robotsPolicyUnavailable: boolean;
+  timeBudgetReached?: boolean;
+  startDocumentTooLarge?: boolean;
+  durationMs?: number;
 };
 
 type MutableCrawlEntry = CrawlUrlObservation & { sourceUrls: Set<string> };
@@ -88,15 +99,26 @@ export function classifyCrawlCandidate(
     return { accepted: false, reason: "external-origin", observedUrl };
   }
 
-  url.hash = "";
-  const candidate = observeUrl(url.toString());
+  const canonical = canonicalizeCrawlUrl(url.toString());
+  if (!canonical) {
+    return { accepted: false, reason: "malformed-url", observedUrl: null };
+  }
+  if (isNonHtmlAssetUrl(canonical)) {
+    return {
+      accepted: false,
+      reason: "non-html",
+      observedUrl: observeUrl(canonical) ?? observedUrl,
+    };
+  }
+
+  const candidate = observeUrl(canonical);
   if (!candidate) {
     return { accepted: false, reason: "malformed-url", observedUrl: null };
   }
 
   return {
     accepted: true,
-    candidate: { ...candidate, navigationUrl: url.toString() },
+    candidate: { ...candidate, navigationUrl: canonical },
   };
 }
 
@@ -109,8 +131,13 @@ export class CrawlCoverageTracker {
   private reachedBudget = false;
   private robotsRestricted = false;
   private robotsPolicyUnavailable = false;
+  private timeBudgetReached = false;
+  private startDocumentTooLarge = false;
 
-  constructor(private readonly maxPages: number) {}
+  constructor(
+    private readonly maxPages: number,
+    private readonly startedAt = Date.now(),
+  ) {}
 
   discover(candidate: CrawlCandidate, sourcePageUrl: string | null): boolean {
     const existing = this.entries.get(
@@ -133,6 +160,7 @@ export class CrawlCoverageTracker {
       duplicateDiscoveryCount: 0,
       state: "queued",
       exclusionReason: null,
+      failureReason: null,
       finalUrl: null,
       statusCode: null,
     });
@@ -165,6 +193,7 @@ export class CrawlCoverageTracker {
       duplicateDiscoveryCount: 0,
       state: "ignored",
       exclusionReason: result.reason,
+      failureReason: result.reason === "non-html" ? "non-html" : null,
       finalUrl: null,
       statusCode: null,
     });
@@ -181,6 +210,7 @@ export class CrawlCoverageTracker {
     if (isNew && entry) {
       entry.state = "not-visited";
       entry.exclusionReason = "robots-disallowed";
+      entry.failureReason = "robots-blocked";
     }
     this.robotsRestricted = true;
   }
@@ -203,6 +233,20 @@ export class CrawlCoverageTracker {
     }
   }
 
+  markStartDocumentTooLarge(): void {
+    this.startDocumentTooLarge = true;
+  }
+
+  markTimeBudgetExceeded(): void {
+    this.timeBudgetReached = true;
+    for (const entry of this.entries.values()) {
+      if (entry.state === "queued") {
+        entry.state = "not-visited";
+        entry.exclusionReason = "time-budget";
+      }
+    }
+  }
+
   markBudgetExceeded(candidate: CrawlCandidate, sourcePageUrl: string): void {
     const isNew = this.discover(candidate, sourcePageUrl);
     const entry = this.entries.get(
@@ -221,6 +265,7 @@ export class CrawlCoverageTracker {
       finalUrl: string;
       statusCode: number | null;
       navigationFailed: boolean;
+      failureReason?: PageFailureReason | null;
     },
   ): void {
     if (!this.entries.has(candidate.urlKey)) {
@@ -233,6 +278,7 @@ export class CrawlCoverageTracker {
 
     entry.state = input.navigationFailed ? "navigation-failed" : "visited";
     entry.statusCode = input.statusCode;
+    entry.failureReason = input.failureReason ?? null;
     const finalUrl = observeUrl(input.finalUrl);
     entry.finalUrl = finalUrl?.displayUrl ?? null;
     if (finalUrl && finalUrl.urlKey !== candidate.urlKey) {
@@ -274,6 +320,7 @@ export class CrawlCoverageTracker {
       duplicateDiscoveryCount: entry.duplicateDiscoveryCount,
       state: entry.state,
       exclusionReason: entry.exclusionReason,
+      failureReason: entry.failureReason,
       finalUrl: entry.finalUrl,
       statusCode: entry.statusCode,
     }));
@@ -300,6 +347,9 @@ export class CrawlCoverageTracker {
       malformedUrlCount: this.malformedUrlCount,
       robotsRestricted: this.robotsRestricted,
       robotsPolicyUnavailable: this.robotsPolicyUnavailable,
+      timeBudgetReached: this.timeBudgetReached,
+      startDocumentTooLarge: this.startDocumentTooLarge,
+      durationMs: Math.max(0, Date.now() - this.startedAt),
     };
   }
 }

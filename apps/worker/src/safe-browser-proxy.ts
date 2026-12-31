@@ -490,7 +490,7 @@ async function handleConnect(
     }
 
     clientSocket.write(
-      "HTTP/1.1 200 Connection Established\r\nProxy-Agent: AgencyMonitor\r\n\r\n",
+      "HTTP/1.1 200 Connection Established\r\nProxy-Agent: WebProbe\r\n\r\n",
     );
     if (head.length > options.maxTunnelBytes || !consumeBytes(head.length)) {
       closeTunnel();

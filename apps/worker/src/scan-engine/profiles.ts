@@ -1,17 +1,18 @@
+import { resolvePageCap } from "../crawler/config.js";
 import type { ScanMode, ScanProfile } from "./types.js";
 
 const profiles: Record<ScanMode, ScanProfile> = {
   public_audit: {
     mode: "public_audit",
     budget: {
-      httpRequests: 200,
-      pages: 15,
-      bytesTransferred: 20_000_000,
-      dnsQueries: 200,
-      tlsHandshakes: 200,
+      httpRequests: 350,
+      pages: 25,
+      bytesTransferred: 35_000_000,
+      dnsQueries: 350,
+      tlsHandshakes: 350,
       activeSafeChecks: 0,
-      maxRequestsPerHostname: 80,
-      maxDurationMs: 120_000,
+      maxRequestsPerHostname: 140,
+      maxDurationMs: 180_000,
     },
     requestTimeoutMs: 10_000,
     navigationTimeoutMs: 20_000,
@@ -24,13 +25,13 @@ const profiles: Record<ScanMode, ScanProfile> = {
     mode: "verified_monitoring",
     budget: {
       httpRequests: 1_000,
-      pages: 20,
-      bytesTransferred: 50_000_000,
+      pages: 40,
+      bytesTransferred: 80_000_000,
       dnsQueries: 1_000,
       tlsHandshakes: 1_000,
       activeSafeChecks: 0,
       maxRequestsPerHostname: 1_000,
-      maxDurationMs: 180_000,
+      maxDurationMs: 300_000,
     },
     requestTimeoutMs: 10_000,
     navigationTimeoutMs: 60_000,
@@ -42,14 +43,14 @@ const profiles: Record<ScanMode, ScanProfile> = {
   verified_deep_audit: {
     mode: "verified_deep_audit",
     budget: {
-      httpRequests: 600,
-      pages: 40,
-      bytesTransferred: 100_000_000,
-      dnsQueries: 600,
-      tlsHandshakes: 600,
+      httpRequests: 900,
+      pages: 60,
+      bytesTransferred: 120_000_000,
+      dnsQueries: 900,
+      tlsHandshakes: 900,
       activeSafeChecks: 10,
-      maxRequestsPerHostname: 300,
-      maxDurationMs: 300_000,
+      maxRequestsPerHostname: 450,
+      maxDurationMs: 420_000,
     },
     requestTimeoutMs: 15_000,
     navigationTimeoutMs: 30_000,
@@ -69,7 +70,12 @@ for (const profile of Object.values(profiles)) {
 export function resolveScanProfile(mode: ScanMode): ScanProfile {
   const profile = profiles[mode];
   if (!profile) throw new Error("Unknown scan mode");
-  return profile;
+  const pages = resolvePageCap(mode);
+  if (pages === profile.budget.pages) return profile;
+  return Object.freeze({
+    ...profile,
+    budget: Object.freeze({ ...profile.budget, pages }),
+  });
 }
 
 export function resolveLegacyBrowserOptions(

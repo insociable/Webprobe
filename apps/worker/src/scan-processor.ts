@@ -35,6 +35,7 @@ import { reconcileScanVulnerabilities } from "./vulnerability-correlation.js";
 
 const vulnerabilityLogger = pino({ name: "scanner-vulnerability-enrichment" });
 const artifactLogger = pino({ name: "scanner-artifacts" });
+const scanLogger = pino({ name: "scanner-metrics" });
 
 export type ScanExecutionResult = ScanResult & {
   http: HttpProbeResult;
@@ -85,6 +86,7 @@ export async function processScanJobAttempt(
     });
   }
 
+  const scanStartedAt = Date.now();
   const httpProbe = await probeHttpTarget(context.targetUrl);
   const httpFindings = generateHttpProbeFindings(httpProbe, context.targetUrl);
   let browserScan: BrowserScanResult | null = null;
@@ -197,6 +199,18 @@ export async function processScanJobAttempt(
       screenshotStored = false;
     }
   }
+
+  scanLogger.info(
+    {
+      scanId: context.scanId,
+      scanMode: context.scanMode,
+      durationMs: Date.now() - scanStartedAt,
+      pagesVisited: result.pagesVisited,
+      discoveredUrlCount: browserScan?.scannerV2.crawl.discoveredUrlCount ?? 0,
+      findingCount: generatedFindings.length,
+    },
+    "scan metrics",
+  );
 
   return {
     ...result,
