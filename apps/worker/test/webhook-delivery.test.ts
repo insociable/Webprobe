@@ -5,9 +5,12 @@ import {
 } from "@agency-saas/security";
 import {
   assertSafeWebhookDestination,
+  postWebhookJson,
   signWebhookBody,
   verifyWebhookSignature,
 } from "../src/webhook-delivery.js";
+
+const publicResolver = async () => [{ address: "1.1.1.1", family: 4 as const }];
 
 describe("webhook HMAC signatures", () => {
   it("signs and verifies the timestamped body", () => {
@@ -55,4 +58,30 @@ describe("webhook destination SSRF and host allowlists", () => {
       ),
     ).rejects.toMatchObject({ code: "non-public-ip" });
   });
+});
+
+describe("webhook redirects", () => {
+  it.each([
+    ["webhook", "https://hooks.example.com/webprobe"],
+    ["slack", "https://hooks.slack.com/services/T000/B000/xxx"],
+    ["discord", "https://discord.com/api/webhooks/123/abc"],
+  ] as const)(
+    "does not follow a 302 from a %s destination",
+    async (kind, url) => {
+      let calls = 0;
+      await expect(
+        postWebhookJson({
+          url,
+          kind,
+          body: "{}",
+          resolver: publicResolver,
+          poster: async () => {
+            calls += 1;
+            return { statusCode: 302, location: "https://evil.example/next" };
+          },
+        }),
+      ).rejects.toMatchObject({ code: "redirect-not-allowed" });
+      expect(calls).toBe(1);
+    },
+  );
 });

@@ -1,6 +1,7 @@
 "use client";
 
 import { useActionState } from "react";
+import { formatUtcToDatetimeLocal } from "@/lib/datetime-local";
 import { UptimeSparkline } from "@/components/uptime-sparkline";
 import {
   updateAvailabilityAction,
@@ -24,6 +25,8 @@ type AvailabilityPanelProps = {
   canManage: boolean;
   ownershipCurrent: boolean;
   allowedIntervals: number[];
+  maxExtraUrls: number;
+  planMinIntervalMinutes: number;
   monitor: {
     enabled: boolean;
     intervalMinutes: number;
@@ -56,14 +59,6 @@ function formatPercent(value: number | null): string {
   return value === null ? "—" : `${value.toLocaleString("fr-FR")} %`;
 }
 
-function toLocalInput(value: string | null): string {
-  if (!value) return "";
-  const date = new Date(value);
-  if (Number.isNaN(date.getTime())) return "";
-  const pad = (n: number) => String(n).padStart(2, "0");
-  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}T${pad(date.getHours())}:${pad(date.getMinutes())}`;
-}
-
 export function AvailabilityPanel(props: AvailabilityPanelProps) {
   const action = updateAvailabilityAction.bind(
     null,
@@ -72,6 +67,8 @@ export function AvailabilityPanel(props: AvailabilityPanelProps) {
   );
   const [state, formAction, pending] = useActionState(action, initialState);
   const extra = props.monitor?.extraUrls ?? [];
+  const offsetMinutes =
+    typeof window === "undefined" ? 0 : new Date().getTimezoneOffset();
 
   return (
     <section
@@ -88,6 +85,11 @@ export function AvailabilityPanel(props: AvailabilityPanelProps) {
         <p className="mt-2 max-w-2xl text-base leading-6 text-[#6f7b91]">
           Contrôle HTTP(S) fréquent de la page d’accueil, distinct des scans
           hebdomadaires. Un incident s’ouvre après plusieurs échecs confirmés.
+          Votre offre autorise un intervalle minimal de{" "}
+          {props.planMinIntervalMinutes} min
+          {props.maxExtraUrls === 0
+            ? " et la page d’accueil uniquement."
+            : ` et jusqu’à ${props.maxExtraUrls} URL supplémentaires.`}
         </p>
       </div>
 
@@ -167,6 +169,11 @@ export function AvailabilityPanel(props: AvailabilityPanelProps) {
 
           {props.canManage ? (
             <form action={formAction} className="am-panel mt-6 grid gap-4 p-5">
+              <input
+                type="hidden"
+                name="timezoneOffsetMinutes"
+                value={String(offsetMinutes)}
+              />
               <label className="flex items-center gap-2 text-sm">
                 <input
                   type="checkbox"
@@ -189,12 +196,12 @@ export function AvailabilityPanel(props: AvailabilityPanelProps) {
                   ))}
                 </select>
               </label>
-              {[1, 2, 3].map((index) => (
-                <label key={index} className="grid gap-1 text-sm">
-                  URL supplémentaire {index}
+              {Array.from({ length: props.maxExtraUrls }, (_, index) => (
+                <label key={index + 1} className="grid gap-1 text-sm">
+                  URL supplémentaire {index + 1}
                   <input
-                    name={`extraUrl${index}`}
-                    defaultValue={extra[index - 1] ?? ""}
+                    name={`extraUrl${index + 1}`}
+                    defaultValue={extra[index] ?? ""}
                     className="rounded-md border border-[#303a50] bg-[#0d121d] px-3 py-2"
                     placeholder="https://"
                   />
@@ -205,7 +212,10 @@ export function AvailabilityPanel(props: AvailabilityPanelProps) {
                 <input
                   type="datetime-local"
                   name="mutedUntil"
-                  defaultValue={toLocalInput(props.monitor?.mutedUntil ?? null)}
+                  defaultValue={formatUtcToDatetimeLocal(
+                    props.monitor?.mutedUntil ?? null,
+                    offsetMinutes,
+                  )}
                   className="rounded-md border border-[#303a50] bg-[#0d121d] px-3 py-2"
                 />
               </label>
@@ -214,8 +224,9 @@ export function AvailabilityPanel(props: AvailabilityPanelProps) {
                 <input
                   type="datetime-local"
                   name="maintenanceUntil"
-                  defaultValue={toLocalInput(
+                  defaultValue={formatUtcToDatetimeLocal(
                     props.monitor?.maintenanceUntil ?? null,
+                    offsetMinutes,
                   )}
                   className="rounded-md border border-[#303a50] bg-[#0d121d] px-3 py-2"
                 />

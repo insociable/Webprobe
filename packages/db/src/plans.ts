@@ -19,6 +19,31 @@ export function plansEnabled() {
   return process.env.WEBPROBE_HOSTED_PLANS === "1";
 }
 
+export function uptimePlanLimits(plan: Plan): {
+  minIntervalMinutes: 1 | 5 | 15;
+  maxExtraUrls: number;
+} {
+  if (plan === "free") return { minIntervalMinutes: 15, maxExtraUrls: 0 };
+  if (plan === "pro") return { minIntervalMinutes: 5, maxExtraUrls: 3 };
+  return { minIntervalMinutes: 1, maxExtraUrls: 3 };
+}
+
+export function clampUptimeIntervalMinutes(
+  intervalMinutes: number,
+  plan: Plan,
+  technicalFloor: number,
+): 1 | 5 | 15 | 60 {
+  const allowed = [1, 5, 15, 60] as const;
+  const minimum = Math.max(
+    uptimePlanLimits(plan).minIntervalMinutes,
+    technicalFloor,
+  );
+  const candidate = allowed.find(
+    (value) => value >= Math.max(intervalMinutes, minimum),
+  );
+  return candidate ?? 60;
+}
+
 // Both processes must read the same deployment settings. Never take these from a job.
 export function deepWorkerConfigured(env: NodeJS.ProcessEnv = process.env) {
   return (

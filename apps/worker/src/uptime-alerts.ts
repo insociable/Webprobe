@@ -78,7 +78,12 @@ export async function enqueueAlertDeliveries(input: {
   for (const channel of channels) {
     if (!channelWantsEvent(channel, input.eventKind)) continue;
 
-    if (!input.skipCooldown && input.eventKind !== "test") {
+    const skipCooldown =
+      input.skipCooldown ||
+      input.eventKind === "test" ||
+      input.eventKind === "incident-open" ||
+      input.eventKind === "incident-close";
+    if (!skipCooldown) {
       const cooldownSince = new Date(now.getTime() - UPTIME_ALERT_COOLDOWN_MS);
       const recent = await db
         .select({ id: alertDeliveries.id })
@@ -156,9 +161,11 @@ async function sendEmailAlert(
       code: "email-recipients-missing",
     });
   }
+  const from = process.env.SMTP_FROM ?? "no-reply@agency-monitor.local";
   await getSmtpTransporter().sendMail({
-    from: process.env.SMTP_FROM ?? "no-reply@agency-monitor.local",
-    to: allowed.map((row) => row.email).join(", "),
+    from,
+    to: from,
+    bcc: allowed.map((row) => row.email),
     subject: `[WebProbe] ${payload.summary}`,
     text: [
       payload.summary,
@@ -246,15 +253,18 @@ export async function dispatchDueAlertDeliveries(
         eq(alertDeliveries.channelId, notificationChannels.id),
       )
       .where(
-        or(
-          and(
-            eq(alertDeliveries.status, "pending"),
-            lte(alertDeliveries.nextAttemptAt, now),
-          ),
-          and(
-            eq(alertDeliveries.status, "sending"),
-            isNotNull(alertDeliveries.leaseUntil),
-            lte(alertDeliveries.leaseUntil, now),
+        and(
+          eq(notificationChannels.enabled, true),
+          or(
+            and(
+              eq(alertDeliveries.status, "pending"),
+              lte(alertDeliveries.nextAttemptAt, now),
+            ),
+            and(
+              eq(alertDeliveries.status, "sending"),
+              isNotNull(alertDeliveries.leaseUntil),
+              lte(alertDeliveries.leaseUntil, now),
+            ),
           ),
         ),
       )
@@ -289,6 +299,19 @@ export async function dispatchDueAlertDeliveries(
   let sent = 0;
   let failed = 0;
   for (const row of claimed) {
+    if (!row.channel.enabled) {
+      await db
+        .update(alertDeliveries)
+        .set({
+          status: "failed",
+          leaseUntil: null,
+          lastErrorCode: "channel-disabled",
+          updatedAt: new Date(),
+        })
+        .where(eq(alertDeliveries.id, row.delivery.id));
+      failed += 1;
+      continue;
+    }
     try {
       await sendChannelAlert(row.channel, row.delivery.payload as AlertPayload);
       await db

@@ -1,16 +1,52 @@
 import {
+  UPTIME_ALERT_DELIVERY_RETENTION_DAYS,
+  UPTIME_CLOSED_INCIDENT_RETENTION_DAYS,
   UPTIME_DAILY_RETENTION_DAYS,
   UPTIME_RAW_RETENTION_DAYS,
+  UPTIME_RETENTION_BATCH_SIZE,
 } from "@agency-saas/contracts";
-import { uptimeChecks, uptimeDailyStats } from "@agency-saas/db";
-import { lt } from "drizzle-orm";
+import { sql } from "drizzle-orm";
 import type { Logger } from "pino";
 import { getDatabase } from "./database.js";
 
+async function deleteInBatches(
+  statement: ReturnType<typeof sql>,
+  batchSize = UPTIME_RETENTION_BATCH_SIZE,
+): Promise<number> {
+  const { db } = getDatabase();
+  let deleted = 0;
+  while (true) {
+    const result = await db.execute(statement);
+    const count = Number(
+      typeof result === "object" &&
+        result !== null &&
+        "count" in result &&
+        typeof result.count === "number"
+        ? result.count
+        : typeof result === "object" &&
+            result !== null &&
+            "rowCount" in result &&
+            typeof result.rowCount === "number"
+          ? result.rowCount
+          : Array.isArray(result)
+            ? result.length
+            : 0,
+    );
+    deleted += count;
+    if (count < batchSize) break;
+  }
+  return deleted;
+}
+
 export async function purgeExpiredUptimeHistory(
   now = new Date(),
-): Promise<{ rawDeleted: number; dailyDeleted: number }> {
-  const { db } = getDatabase();
+  batchSize = UPTIME_RETENTION_BATCH_SIZE,
+): Promise<{
+  rawDeleted: number;
+  dailyDeleted: number;
+  deliveriesDeleted: number;
+  incidentsDeleted: number;
+}> {
   const rawBefore = new Date(
     now.getTime() - UPTIME_RAW_RETENTION_DAYS * 86_400_000,
   );
@@ -19,20 +55,46 @@ export async function purgeExpiredUptimeHistory(
   )
     .toISOString()
     .slice(0, 10);
+  const deliveriesBefore = new Date(
+    now.getTime() - UPTIME_ALERT_DELIVERY_RETENTION_DAYS * 86_400_000,
+  );
+  const incidentsBefore = new Date(
+    now.getTime() - UPTIME_CLOSED_INCIDENT_RETENTION_DAYS * 86_400_000,
+  );
 
-  const rawDeleted = await db
-    .delete(uptimeChecks)
-    .where(lt(uptimeChecks.checkedAt, rawBefore))
-    .returning({ id: uptimeChecks.id });
-  const dailyDeleted = await db
-    .delete(uptimeDailyStats)
-    .where(lt(uptimeDailyStats.day, dailyBefore))
-    .returning({ id: uptimeDailyStats.id });
+  const rawDeleted = await deleteInBatches(
+    sql`delete from uptime_checks where id in (
+      select id from uptime_checks where checked_at < ${rawBefore.toISOString()}::timestamptz limit ${batchSize}
+    )`,
+    batchSize,
+  );
+  const dailyDeleted = await deleteInBatches(
+    sql`delete from uptime_daily_stats where id in (
+      select id from uptime_daily_stats where day < ${dailyBefore}::date limit ${batchSize}
+    )`,
+    batchSize,
+  );
+  const deliveriesDeleted = await deleteInBatches(
+    sql`delete from alert_deliveries where id in (
+      select id from alert_deliveries
+      where status in ('sent', 'failed')
+        and created_at < ${deliveriesBefore.toISOString()}::timestamptz
+      limit ${batchSize}
+    )`,
+    batchSize,
+  );
+  const incidentsDeleted = await deleteInBatches(
+    sql`delete from uptime_incidents where id in (
+      select id from uptime_incidents
+      where status = 'closed'
+        and closed_at is not null
+        and closed_at < ${incidentsBefore.toISOString()}::timestamptz
+      limit ${batchSize}
+    )`,
+    batchSize,
+  );
 
-  return {
-    rawDeleted: rawDeleted.length,
-    dailyDeleted: dailyDeleted.length,
-  };
+  return { rawDeleted, dailyDeleted, deliveriesDeleted, incidentsDeleted };
 }
 
 export function startUptimeRetentionCoordinator(options: {
@@ -47,7 +109,13 @@ export function startUptimeRetentionCoordinator(options: {
   const execute = async () => {
     try {
       const result = await purgeExpiredUptimeHistory();
-      if (result.rawDeleted + result.dailyDeleted > 0) {
+      if (
+        result.rawDeleted +
+          result.dailyDeleted +
+          result.deliveriesDeleted +
+          result.incidentsDeleted >
+        0
+      ) {
         options.logger.info(result, "uptime retention tick");
       }
     } catch (error) {

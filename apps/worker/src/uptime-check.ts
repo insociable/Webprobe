@@ -38,7 +38,7 @@ export type UptimeCheckResult = UptimeCheckSuccess | UptimeCheckFailure;
 
 type ValidatedTarget = Awaited<ReturnType<typeof assertPublicHttpUrl>>;
 
-type RawUptimeResponse = {
+export type RawUptimeResponse = {
   statusCode: number;
   location: string | null;
   durationMs: number;
@@ -190,12 +190,20 @@ function classifyError(error: unknown): {
   return { errorKind: "network", errorCode: code };
 }
 
+export type UptimeRequester = (
+  target: ValidatedTarget,
+  method: "HEAD" | "GET",
+  timeoutMs: number,
+  maxBodyBytes: number,
+) => Promise<RawUptimeResponse>;
+
 async function followCheck(
   rawUrl: string,
   method: "HEAD" | "GET",
   resolver: DnsResolver,
   timeoutMs: number,
   maxRedirects: number,
+  requester: UptimeRequester,
 ): Promise<UptimeCheckResult> {
   const redirects: string[] = [];
   let currentUrl = rawUrl;
@@ -234,7 +242,7 @@ async function followCheck(
     let response: RawUptimeResponse;
     try {
       response = await sharedHostPoliteness.schedule(target.hostname, () =>
-        requestPinned(target, method, remaining, UPTIME_MAX_BODY_BYTES),
+        requester(target, method, remaining, UPTIME_MAX_BODY_BYTES),
       );
     } catch (error) {
       const classified = classifyError(error);
@@ -310,11 +318,13 @@ export async function runUptimeHttpCheck(
     resolver?: DnsResolver;
     timeoutMs?: number;
     maxRedirects?: number;
+    requester?: UptimeRequester;
   } = {},
 ): Promise<UptimeCheckResult> {
   const resolver = options.resolver ?? defaultDnsResolver;
   const timeoutMs = options.timeoutMs ?? UPTIME_CHECK_TIMEOUT_MS;
   const maxRedirects = options.maxRedirects ?? 5;
+  const requester = options.requester ?? requestPinned;
 
   const head = await followCheck(
     rawUrl,
@@ -322,9 +332,17 @@ export async function runUptimeHttpCheck(
     resolver,
     timeoutMs,
     maxRedirects,
+    requester,
   );
   if (head.ok || head.errorKind === "ssrf") return head;
-  return followCheck(rawUrl, "GET", resolver, timeoutMs, maxRedirects);
+  return followCheck(
+    rawUrl,
+    "GET",
+    resolver,
+    timeoutMs,
+    maxRedirects,
+    requester,
+  );
 }
 
 export function extraUrlAllowed(

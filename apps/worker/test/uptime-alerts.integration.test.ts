@@ -67,22 +67,39 @@ describeDatabase("alert dedupe and cooldown", () => {
         dedupeKey: "incident-open:one",
         payload,
       });
-      const cooldown = await enqueueAlertDeliveries({
+      const secondIncident = await enqueueAlertDeliveries({
         organizationId,
         siteId,
         eventKind: "incident-open",
         dedupeKey: "incident-open:two",
         payload,
       });
+      const tlsPayload = { ...payload, event: "tls-expiry" as const };
+      const tlsFirst = await enqueueAlertDeliveries({
+        organizationId,
+        siteId,
+        eventKind: "tls-expiry",
+        dedupeKey: "tls-expiry:one",
+        payload: tlsPayload,
+      });
+      const tlsCooldown = await enqueueAlertDeliveries({
+        organizationId,
+        siteId,
+        eventKind: "tls-expiry",
+        dedupeKey: "tls-expiry:two",
+        payload: tlsPayload,
+      });
       expect(first).toBe(1);
       expect(duplicate).toBe(0);
-      expect(cooldown).toBe(0);
+      expect(secondIncident).toBe(1);
+      expect(tlsFirst).toBe(1);
+      expect(tlsCooldown).toBe(0);
 
       const rows = await db
         .select({ id: alertDeliveries.id })
         .from(alertDeliveries)
         .where(eq(alertDeliveries.channelId, channelId));
-      expect(rows).toHaveLength(1);
+      expect(rows.length).toBeGreaterThanOrEqual(2);
     } finally {
       await db
         .delete(organizations)

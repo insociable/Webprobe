@@ -1,13 +1,15 @@
 import {
   allowedUptimeIntervals,
   isAllowedUptimeInterval,
+  resolveUptimeMinIntervalMinutes,
   UPTIME_MAX_EXTRA_URLS,
   type UptimeMonitorUpdate,
   UptimeMonitorUpdateSchema,
 } from "@agency-saas/contracts";
 import {
+  planFor,
+  uptimePlanLimits,
   uptimeChecks,
-  uptimeDailyStats,
   uptimeIncidents,
   uptimeMonitors,
 } from "@agency-saas/db";
@@ -28,7 +30,8 @@ export class UptimeMonitorError extends Error {
       | "site-not-found"
       | "site-not-verified"
       | "invalid-interval"
-      | "invalid-url",
+      | "invalid-url"
+      | "plan-limit",
   ) {
     super(message);
     this.name = "UptimeMonitorError";
@@ -77,56 +80,57 @@ export async function getSiteAvailability(
   const since24h = new Date(now.getTime() - 24 * 60 * 60_000);
   const since7d = new Date(now.getTime() - 7 * 24 * 60 * 60_000);
   const since30d = new Date(now.getTime() - 30 * 24 * 60 * 60_000);
+  const homeUrl = site.canonicalUrl;
 
-  const recentChecks = monitor
+  async function windowStats(since: Date) {
+    const [row] = await db
+      .select({
+        total: sql<number>`count(*)::int`,
+        success: sql<number>`count(*) filter (where ${uptimeChecks.ok} = true)::int`,
+        avgDuration: sql<number>`avg(${uptimeChecks.durationMs})::int`,
+      })
+      .from(uptimeChecks)
+      .where(
+        and(
+          eq(uptimeChecks.siteId, siteId),
+          eq(uptimeChecks.organizationId, organizationId),
+          eq(uptimeChecks.isRecheck, false),
+          eq(uptimeChecks.url, homeUrl),
+          gte(uptimeChecks.checkedAt, since),
+        ),
+      );
+    return {
+      total: Number(row?.total ?? 0),
+      success: Number(row?.success ?? 0),
+      avgDuration:
+        row?.avgDuration === null || row?.avgDuration === undefined
+          ? null
+          : Number(row.avgDuration),
+    };
+  }
+
+  const stats24 = monitor ? await windowStats(since24h) : null;
+  const stats7 = monitor ? await windowStats(since7d) : null;
+  const stats30 = monitor ? await windowStats(since30d) : null;
+
+  const sparklineRows = monitor
     ? await db
         .select({
-          ok: uptimeChecks.ok,
           durationMs: uptimeChecks.durationMs,
-          checkedAt: uptimeChecks.checkedAt,
-          statusCode: uptimeChecks.statusCode,
         })
         .from(uptimeChecks)
         .where(
           and(
             eq(uptimeChecks.siteId, siteId),
             eq(uptimeChecks.organizationId, organizationId),
-            gte(uptimeChecks.checkedAt, since24h),
             eq(uptimeChecks.isRecheck, false),
+            eq(uptimeChecks.url, homeUrl),
+            gte(uptimeChecks.checkedAt, since24h),
           ),
         )
         .orderBy(desc(uptimeChecks.checkedAt))
-        .limit(288)
+        .limit(48)
     : [];
-
-  const daily = monitor
-    ? await db
-        .select()
-        .from(uptimeDailyStats)
-        .where(
-          and(
-            eq(uptimeDailyStats.siteId, siteId),
-            eq(uptimeDailyStats.organizationId, organizationId),
-            gte(uptimeDailyStats.day, since30d.toISOString().slice(0, 10)),
-          ),
-        )
-    : [];
-
-  const checks24 = recentChecks;
-  const success24 = checks24.filter((row) => row.ok).length;
-  const durationSamples = checks24.filter((row) => row.durationMs !== null);
-  const avgResponseMs =
-    durationSamples.length === 0
-      ? null
-      : Math.round(
-          durationSamples.reduce((sum, row) => sum + (row.durationMs ?? 0), 0) /
-            durationSamples.length,
-        );
-
-  const day7 = since7d.toISOString().slice(0, 10);
-  const stats7 = daily.filter((row) => row.day >= day7);
-  const sum = (rows: typeof daily, key: "checksTotal" | "checksSuccess") =>
-    rows.reduce((total, row) => total + row[key], 0);
 
   const incidents = monitor
     ? await db
@@ -142,19 +146,25 @@ export async function getSiteAvailability(
         .limit(20)
     : [];
 
+  const plan = await planFor(db, organizationId);
+  const limits = uptimePlanLimits(plan);
+  const floor = resolveUptimeMinIntervalMinutes(process.env);
+  const allowedIntervals = allowedUptimeIntervals(process.env).filter(
+    (value) => value >= Math.max(limits.minIntervalMinutes, floor),
+  );
+
   return {
     access,
     site,
     monitor: monitor ?? null,
-    allowedIntervals: allowedUptimeIntervals(process.env),
-    uptime24h: percent(success24, checks24.length),
-    uptime7d: percent(sum(stats7, "checksSuccess"), sum(stats7, "checksTotal")),
-    uptime30d: percent(sum(daily, "checksSuccess"), sum(daily, "checksTotal")),
-    avgResponseMs,
-    sparkline: [...recentChecks]
-      .reverse()
-      .map((row) => row.durationMs ?? 0)
-      .slice(-48),
+    allowedIntervals,
+    maxExtraUrls: limits.maxExtraUrls,
+    planMinIntervalMinutes: Math.max(limits.minIntervalMinutes, floor),
+    uptime24h: stats24 ? percent(stats24.success, stats24.total) : null,
+    uptime7d: stats7 ? percent(stats7.success, stats7.total) : null,
+    uptime30d: stats30 ? percent(stats30.success, stats30.total) : null,
+    avgResponseMs: stats24?.avgDuration ?? null,
+    sparkline: [...sparklineRows].reverse().map((row) => row.durationMs ?? 0),
     incidents,
     ownershipCurrent: hasCurrentSiteOwnershipProof(site),
   };
@@ -184,11 +194,19 @@ export async function updateSiteAvailability(
   }
 
   const data = UptimeMonitorUpdateSchema.parse(input);
-  if (!isAllowedUptimeInterval(data.intervalMinutes, process.env)) {
+  const plan = await planFor(db, organizationId);
+  const limits = uptimePlanLimits(plan);
+  const floor = resolveUptimeMinIntervalMinutes(process.env);
+  if (
+    !isAllowedUptimeInterval(data.intervalMinutes, process.env) ||
+    data.intervalMinutes < Math.max(limits.minIntervalMinutes, floor)
+  ) {
     throw new UptimeMonitorError("Interval is not allowed", "invalid-interval");
   }
-  if (data.extraUrls.length > UPTIME_MAX_EXTRA_URLS) {
-    throw new UptimeMonitorError("Too many extra URLs", "invalid-url");
+  if (
+    data.extraUrls.length > Math.min(UPTIME_MAX_EXTRA_URLS, limits.maxExtraUrls)
+  ) {
+    throw new UptimeMonitorError("Too many extra URLs", "plan-limit");
   }
   for (const extra of data.extraUrls) {
     if (!extraUrlAllowed(site.canonicalUrl, extra)) {

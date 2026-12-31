@@ -16,7 +16,7 @@ describe("secret encryption", () => {
     const encrypted = encryptSecret(url, secret);
     expect(encrypted).not.toContain("secret-token");
     expect(decryptSecret(encrypted, secret)).toBe(url);
-    expect(maskSecretHint(url)).not.toBe(url);
+    expect(maskSecretHint(url)).toBe("hooks.slack.com …oken");
   });
 
   it("requires a distinct production key", () => {

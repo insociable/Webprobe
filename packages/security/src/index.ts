@@ -5,7 +5,7 @@ import {
   randomBytes,
   timingSafeEqual,
 } from "node:crypto";
-import { lookup as dnsLookup } from "node:dns/promises";
+import { lookup as dnsLookup, Resolver } from "node:dns/promises";
 import ipaddr from "ipaddr.js";
 
 export class UnsafeTargetError extends Error {
@@ -336,8 +336,14 @@ export function decryptSecret(encrypted: string, secret: string): string {
 
 export function maskSecretHint(value: string): string {
   const trimmed = value.trim();
-  if (trimmed.length <= 8) return "••••";
-  return `${trimmed.slice(0, 8)}…${trimmed.slice(-4)}`;
+  try {
+    const url = new URL(trimmed);
+    const tail = trimmed.slice(-4);
+    return `${url.hostname} …${tail}`;
+  } catch {
+    if (trimmed.length <= 4) return "••••";
+    return `…${trimmed.slice(-4)}`;
+  }
 }
 
 const slackWebhookHosts = new Set(["hooks.slack.com"]);
@@ -546,4 +552,117 @@ export function hasCurrentSiteOwnershipProof(
   } catch {
     return false;
   }
+}
+
+export const DEFAULT_DNS_VERIFY_RESOLVERS = [
+  "1.1.1.1",
+  "1.0.0.1",
+  "8.8.8.8",
+  "9.9.9.9",
+] as const;
+
+export function parseDnsVerifyResolvers(
+  env: NodeJS.ProcessEnv = process.env,
+): string[] {
+  const raw = env.WEBPROBE_DNS_VERIFY_RESOLVERS?.trim();
+  if (!raw) return [...DEFAULT_DNS_VERIFY_RESOLVERS];
+  const servers = raw
+    .split(",")
+    .map((value) => value.trim())
+    .filter(Boolean);
+  if (servers.length === 0) return [...DEFAULT_DNS_VERIFY_RESOLVERS];
+  for (const server of servers) {
+    if (!ipaddr.isValid(server)) {
+      throw new Error(
+        "WEBPROBE_DNS_VERIFY_RESOLVERS must be a comma-separated list of IP addresses",
+      );
+    }
+  }
+  return servers;
+}
+
+export type TxtLookup = (hostname: string) => Promise<string[][]>;
+
+async function withDnsTimeout<T>(
+  work: Promise<T>,
+  timeoutMs: number,
+  cancel?: () => void,
+): Promise<T> {
+  let timer: NodeJS.Timeout | undefined;
+  try {
+    return await Promise.race([
+      work,
+      new Promise<never>((_, reject) => {
+        timer = setTimeout(() => {
+          cancel?.();
+          reject(
+            Object.assign(new Error("DNS TXT lookup timed out"), {
+              code: "ETIMEOUT",
+            }),
+          );
+        }, timeoutMs);
+        timer.unref();
+      }),
+    ]);
+  } finally {
+    if (timer) clearTimeout(timer);
+  }
+}
+
+export async function resolveTxtWithPublicResolvers(
+  name: string,
+  options: {
+    servers?: readonly string[];
+    timeoutMs?: number;
+    queryServer?: (server: string, hostname: string) => Promise<string[][]>;
+    systemLookup?: TxtLookup;
+  } = {},
+): Promise<string[][]> {
+  const servers = options.servers ?? parseDnsVerifyResolvers();
+  const timeoutMs = options.timeoutMs ?? 5_000;
+  const queryServer =
+    options.queryServer ??
+    (async (server, hostname) => {
+      const resolver = new Resolver();
+      resolver.setServers([server]);
+      return withDnsTimeout(resolver.resolveTxt(hostname), timeoutMs, () =>
+        resolver.cancel(),
+      );
+    });
+  const systemLookup =
+    options.systemLookup ??
+    (async (hostname) => {
+      const resolver = new Resolver();
+      return withDnsTimeout(resolver.resolveTxt(hostname), timeoutMs, () =>
+        resolver.cancel(),
+      );
+    });
+
+  const successes: string[][] = [];
+  let errorCount = 0;
+  let missingCount = 0;
+
+  await Promise.all(
+    servers.map(async (server) => {
+      try {
+        const records = await queryServer(server, name);
+        successes.push(...records);
+      } catch (error) {
+        if (classifyOwnershipDnsFailure(error) === "missing") {
+          missingCount += 1;
+        } else {
+          errorCount += 1;
+        }
+      }
+    }),
+  );
+
+  if (successes.length > 0) return successes;
+  if (errorCount === servers.length) {
+    return systemLookup(name);
+  }
+  const missing = Object.assign(new Error("DNS TXT record not found"), {
+    code: missingCount > 0 ? "ENOTFOUND" : "ETIMEOUT",
+  });
+  throw missing;
 }

@@ -1,10 +1,13 @@
 import { UPTIME_TLS_ALERT_DAYS, type UptimeJob } from "@agency-saas/contracts";
 import {
+  planFor,
   sites,
   uptimeChecks,
   uptimeDailyStats,
   uptimeIncidents,
   uptimeMonitors,
+  uptimePlanLimits,
+  alertDeliveries,
 } from "@agency-saas/db";
 import { hasCurrentSiteOwnershipProof } from "@agency-saas/security";
 import { and, eq, sql } from "drizzle-orm";
@@ -96,7 +99,11 @@ async function bumpDailyStats(input: {
 export async function processUptimeJob(
   job: UptimeJob,
   now = new Date(),
+  deps: {
+    check?: typeof runUptimeHttpCheck;
+  } = {},
 ): Promise<{ skipped: boolean; ok: boolean | null }> {
+  const check = deps.check ?? runUptimeHttpCheck;
   const { db } = getDatabase();
   const scheduledFor = new Date(job.scheduledFor);
 
@@ -144,10 +151,15 @@ export async function processUptimeJob(
     return { skipped: true, ok: null };
   }
 
-  const urls = monitorUrls(row.site.canonicalUrl, row.monitor.extraUrls);
+  const plan = await planFor(db, row.monitor.organizationId, now);
+  const extraUrls = row.monitor.extraUrls.slice(
+    0,
+    uptimePlanLimits(plan).maxExtraUrls,
+  );
+  const urls = monitorUrls(row.site.canonicalUrl, extraUrls);
   const results = [];
   for (const url of urls) {
-    results.push(await runUptimeHttpCheck(url));
+    results.push(await check(url));
   }
   const aggregateOk = results.every((result) => result.ok);
   const primary = results[0]!;
@@ -212,7 +224,7 @@ export async function processUptimeJob(
   if (decision.shouldRecheck) {
     const recheckResults = [];
     for (const url of urls) {
-      recheckResults.push(await runUptimeHttpCheck(url));
+      recheckResults.push(await check(url));
     }
     const recheckOk = recheckResults.every((result) => result.ok);
     const recheckPrimary = recheckResults[0]!;
@@ -354,6 +366,31 @@ export async function processUptimeJob(
       },
       now,
     });
+  }
+  if (!suppressed && incidentId && !decision.closedIncident) {
+    const [openAlert] = await db
+      .select({ id: alertDeliveries.id })
+      .from(alertDeliveries)
+      .where(eq(alertDeliveries.dedupeKey, `incident-open:${incidentId}`))
+      .limit(1);
+    if (!openAlert) {
+      await enqueueAlertDeliveries({
+        organizationId: row.monitor.organizationId,
+        siteId: row.monitor.siteId,
+        eventKind: "incident-open",
+        dedupeKey: `incident-open:${incidentId}`,
+        payload: {
+          event: "incident-open",
+          occurredAt: now.toISOString(),
+          organizationId: row.monitor.organizationId,
+          siteId: row.monitor.siteId,
+          siteName: row.site.name,
+          siteUrl: row.site.canonicalUrl,
+          summary: `Incident toujours ouvert sur ${row.site.name} après la fenêtre de silence.`,
+        },
+        now,
+      });
+    }
   }
   if (!suppressed && sendTls) {
     await enqueueAlertDeliveries({

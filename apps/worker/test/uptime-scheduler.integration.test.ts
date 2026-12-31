@@ -65,4 +65,51 @@ describeDatabase("uptime scheduler idempotence", () => {
         .where(eq(organizations.id, fixture.organizationId));
     }
   });
+
+  it("creates a monitor for a verified site even after 100 unverified sites", async () => {
+    const { db } = getDatabase();
+    const organizationId = randomUUID();
+    const verifiedId = randomUUID();
+    await db.insert(organizations).values({
+      id: organizationId,
+      name: "Uptime unverified batch",
+    });
+    const unverified = Array.from({ length: 101 }, (_, index) => ({
+      id: randomUUID(),
+      organizationId,
+      name: `Pending ${index}`,
+      canonicalUrl: `https://pending-${index}.example/`,
+      status: "pending_verification" as const,
+      createdAt: new Date("2020-01-01T00:00:00.000Z"),
+    }));
+    try {
+      await db.insert(sites).values(unverified);
+      await db.insert(sites).values({
+        id: verifiedId,
+        organizationId,
+        name: "Verified later",
+        canonicalUrl: "https://verified-later.example/",
+        status: "active",
+        verifiedAt: new Date(),
+        ownershipTokenHash: "a".repeat(64),
+        ownershipRecordName: "_agency-monitor.verified-later.example",
+        ownershipOrigin: "https://verified-later.example",
+        ownershipGeneration: randomUUID(),
+        ownershipVerifiedAt: new Date("2026-01-01T00:00:00.000Z"),
+        ownershipRevalidatedAt: new Date("2026-01-01T00:00:00.000Z"),
+        ownershipExpiresAt: new Date(Date.now() + 365 * 86400000),
+        createdAt: new Date("2026-01-02T00:00:00.000Z"),
+      });
+      await ensureUptimeMonitors(new Date(), 100);
+      const monitors = await db
+        .select({ siteId: uptimeMonitors.siteId })
+        .from(uptimeMonitors)
+        .where(eq(uptimeMonitors.siteId, verifiedId));
+      expect(monitors).toHaveLength(1);
+    } finally {
+      await db
+        .delete(organizations)
+        .where(eq(organizations.id, organizationId));
+    }
+  });
 });

@@ -3,51 +3,159 @@ import {
   UptimeJobSchema,
   type UptimeJob,
 } from "@agency-saas/contracts";
-import { sites, uptimeMonitors } from "@agency-saas/db";
+import {
+  clampUptimeIntervalMinutes,
+  planFor,
+  sites,
+  uptimeChecks,
+  uptimeMonitors,
+  uptimePlanLimits,
+} from "@agency-saas/db";
+import { resolveUptimeMinIntervalMinutes } from "@agency-saas/contracts";
 import { hasCurrentSiteOwnershipProof } from "@agency-saas/security";
-import { and, asc, eq, isNotNull, isNull, lt, lte, or, sql } from "drizzle-orm";
-import { uptimeChecks } from "@agency-saas/db";
+import {
+  and,
+  asc,
+  eq,
+  gt,
+  isNotNull,
+  isNull,
+  lt,
+  lte,
+  or,
+  sql,
+} from "drizzle-orm";
 import type { Logger } from "pino";
 import { getDatabase } from "./database.js";
 import { nextUptimeCheckAt, staggeredFirstCheckAt } from "./uptime-incident.js";
+
+export function resolveUptimeSchedulerBatchSize(
+  env: NodeJS.ProcessEnv = process.env,
+): number {
+  const raw = env.WEBPROBE_UPTIME_CLAIM_BATCH?.trim();
+  if (!raw) return 100;
+  const value = Number(raw);
+  if (!Number.isInteger(value) || value < 1) return 100;
+  return Math.min(500, value);
+}
+
+export function resolveUptimeSchedulerIntervalMs(
+  env: NodeJS.ProcessEnv = process.env,
+): number {
+  const raw = env.WEBPROBE_UPTIME_SCHEDULER_INTERVAL_MS?.trim();
+  if (!raw) return 10_000;
+  const value = Number(raw);
+  if (!Number.isInteger(value) || value < 1_000) return 10_000;
+  return Math.min(60_000, value);
+}
+
+const CHECK_LEASE_MS = 120_000;
 
 export async function ensureUptimeMonitors(
   now = new Date(),
   batchSize = 100,
 ): Promise<number> {
   const { db } = getDatabase();
-  const verifiedSites = await db
-    .select({
-      id: sites.id,
-      organizationId: sites.organizationId,
-      site: sites,
-    })
-    .from(sites)
-    .leftJoin(uptimeMonitors, eq(uptimeMonitors.siteId, sites.id))
-    .where(and(eq(sites.status, "active"), isNull(uptimeMonitors.id)))
-    .limit(batchSize);
-
   let created = 0;
-  for (const row of verifiedSites) {
-    if (!hasCurrentSiteOwnershipProof(row.site, now)) continue;
-    const inserted = await db
-      .insert(uptimeMonitors)
-      .values({
-        organizationId: row.organizationId,
-        siteId: row.id,
-        enabled: true,
-        intervalMinutes: UPTIME_DEFAULT_INTERVAL_MINUTES,
-        nextCheckAt: staggeredFirstCheckAt(
-          row.id,
-          now,
-          UPTIME_DEFAULT_INTERVAL_MINUTES,
-        ),
+  const pageSize = Math.max(batchSize, 50);
+
+  while (created < batchSize) {
+    const verifiedSites = await db
+      .select({
+        id: sites.id,
+        organizationId: sites.organizationId,
+        site: sites,
       })
-      .onConflictDoNothing()
-      .returning({ id: uptimeMonitors.id });
-    created += inserted.length;
+      .from(sites)
+      .leftJoin(uptimeMonitors, eq(uptimeMonitors.siteId, sites.id))
+      .where(
+        and(
+          eq(sites.status, "active"),
+          isNotNull(sites.verifiedAt),
+          isNotNull(sites.ownershipTokenHash),
+          isNull(sites.ownershipInvalidatedAt),
+          isNotNull(sites.ownershipExpiresAt),
+          gt(sites.ownershipExpiresAt, now),
+          isNull(uptimeMonitors.id),
+        ),
+      )
+      .orderBy(asc(sites.createdAt), asc(sites.id))
+      .limit(pageSize);
+
+    if (verifiedSites.length === 0) break;
+
+    let progressed = 0;
+    for (const row of verifiedSites) {
+      if (created >= batchSize) break;
+      if (!hasCurrentSiteOwnershipProof(row.site, now)) continue;
+      const inserted = await db
+        .insert(uptimeMonitors)
+        .values({
+          organizationId: row.organizationId,
+          siteId: row.id,
+          enabled: true,
+          intervalMinutes: UPTIME_DEFAULT_INTERVAL_MINUTES,
+          nextCheckAt: staggeredFirstCheckAt(
+            row.id,
+            now,
+            UPTIME_DEFAULT_INTERVAL_MINUTES,
+          ),
+        })
+        .onConflictDoNothing()
+        .returning({ id: uptimeMonitors.id });
+      created += inserted.length;
+      progressed += inserted.length;
+    }
+
+    if (progressed === 0 || verifiedSites.length < pageSize) break;
   }
   return created;
+}
+
+export async function clampUptimeMonitorsToPlans(
+  now = new Date(),
+): Promise<number> {
+  const { db } = getDatabase();
+  const monitors = await db
+    .select({
+      id: uptimeMonitors.id,
+      organizationId: uptimeMonitors.organizationId,
+      intervalMinutes: uptimeMonitors.intervalMinutes,
+      extraUrls: uptimeMonitors.extraUrls,
+    })
+    .from(uptimeMonitors);
+  const floor = resolveUptimeMinIntervalMinutes(process.env);
+  let clamped = 0;
+  const planCache = new Map<string, Awaited<ReturnType<typeof planFor>>>();
+  for (const monitor of monitors) {
+    let plan = planCache.get(monitor.organizationId);
+    if (!plan) {
+      plan = await planFor(db, monitor.organizationId, now);
+      planCache.set(monitor.organizationId, plan);
+    }
+    const limits = uptimePlanLimits(plan);
+    const interval = clampUptimeIntervalMinutes(
+      monitor.intervalMinutes,
+      plan,
+      floor,
+    );
+    const extraUrls = monitor.extraUrls.slice(0, limits.maxExtraUrls);
+    if (
+      interval !== monitor.intervalMinutes ||
+      extraUrls.length !== monitor.extraUrls.length
+    ) {
+      await db
+        .update(uptimeMonitors)
+        .set({
+          intervalMinutes: interval,
+          extraUrls,
+          updatedAt: now,
+        })
+        .where(eq(uptimeMonitors.id, monitor.id));
+      clamped += 1;
+    }
+  }
+  return clamped;
 }
 
 export async function initializeMissingUptimeCursors(
@@ -94,9 +202,21 @@ export async function initializeMissingUptimeCursors(
   });
 }
 
+function previousRunStillOpen(
+  monitor: typeof uptimeMonitors.$inferSelect,
+  now: Date,
+) {
+  if (!monitor.lastClaimedAt || !monitor.lastScheduledFor) return false;
+  const completed =
+    monitor.lastCheckAt !== null &&
+    monitor.lastCheckAt.getTime() >= monitor.lastScheduledFor.getTime();
+  if (completed) return false;
+  return now.getTime() - monitor.lastClaimedAt.getTime() < CHECK_LEASE_MS;
+}
+
 export async function claimDueUptimeMonitors(
   now = new Date(),
-  batchSize = 25,
+  batchSize = resolveUptimeSchedulerBatchSize(),
 ): Promise<UptimeJob[]> {
   const { db } = getDatabase();
   return db.transaction(async (tx) => {
@@ -126,11 +246,19 @@ export async function claimDueUptimeMonitors(
 
     const jobs: UptimeJob[] = [];
     for (const row of due) {
+      if (previousRunStillOpen(row.monitor, now)) {
+        continue;
+      }
       const scheduledFor = row.monitor.nextCheckAt ?? now;
       await tx
         .update(uptimeMonitors)
         .set({
-          nextCheckAt: nextUptimeCheckAt(now, row.monitor.intervalMinutes),
+          nextCheckAt: nextUptimeCheckAt(
+            scheduledFor,
+            row.monitor.intervalMinutes,
+            Math.random,
+            now,
+          ),
           lastClaimedAt: now,
           lastScheduledFor: scheduledFor,
           updatedAt: now,
@@ -157,7 +285,7 @@ export async function claimDueUptimeMonitors(
 export async function recoverUnprocessedUptimeClaims(
   now = new Date(),
   staleAfterMs = 60_000,
-  batchSize = 25,
+  batchSize = resolveUptimeSchedulerBatchSize(),
 ): Promise<UptimeJob[]> {
   const { db } = getDatabase();
   const staleBefore = new Date(now.getTime() - staleAfterMs);
@@ -220,10 +348,16 @@ export async function runUptimeSchedulerTick(
   hasJob: (jobId: string) => Promise<boolean>,
   now = new Date(),
 ) {
-  const created = await ensureUptimeMonitors(now);
-  const initialized = await initializeMissingUptimeCursors(now);
-  const recovered = await recoverUnprocessedUptimeClaims(now);
-  const claimed = await claimDueUptimeMonitors(now);
+  const batchSize = resolveUptimeSchedulerBatchSize();
+  const created = await ensureUptimeMonitors(now, batchSize);
+  const clamped = await clampUptimeMonitorsToPlans(now);
+  const initialized = await initializeMissingUptimeCursors(now, batchSize);
+  const recovered = await recoverUnprocessedUptimeClaims(
+    now,
+    60_000,
+    batchSize,
+  );
+  const claimed = await claimDueUptimeMonitors(now, batchSize);
   let enqueued = 0;
   for (const job of [...recovered, ...claimed]) {
     const jobId = uptimeJobId(job);
@@ -233,6 +367,7 @@ export async function runUptimeSchedulerTick(
   }
   return {
     created,
+    clamped,
     initialized,
     recovered: recovered.length,
     claimed: claimed.length,
@@ -250,7 +385,7 @@ export function startUptimeSchedulerCoordinator(options: {
   hasJob: (jobId: string) => Promise<boolean>;
   intervalMs?: number;
 }) {
-  const intervalMs = options.intervalMs ?? 15_000;
+  const intervalMs = options.intervalMs ?? resolveUptimeSchedulerIntervalMs();
   let stopped = false;
   let timer: NodeJS.Timeout | undefined;
   let current = Promise.resolve();

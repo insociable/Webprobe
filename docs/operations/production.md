@@ -207,9 +207,17 @@ La restauration doit conserver la cohérence entre les métadonnées `scan_artif
 La production charge actuellement sa configuration depuis :
 
 ```text
-/srv/agency-saas/.env
+/home/pilot/webprobe/config/production.env
 ```
 
 Le fichier reste hors Git et doit conserver des permissions restrictives.
+
+Variables ajoutées pour la surveillance de disponibilité et la vérification DNS :
+
+- `WEBPROBE_SECRET_ENCRYPTION_KEY` : clé d’au moins 32 caractères, distincte de `BETTER_AUTH_SECRET`, pour chiffrer les URL de webhook ;
+- `WEBPROBE_UPTIME_MIN_INTERVAL_MINUTES` : plancher technique global (1, 5, 15 ou 60), indépendant des offres ;
+- `WEBPROBE_DNS_VERIFY_RESOLVERS` : liste d’IP séparées par des virgules. Défaut `1.1.1.1,1.0.0.1,8.8.8.8,9.9.9.9`.
+
+La vérification TXT de propriété interroge ces résolveurs publics. Le worker et le Web doivent pouvoir émettre du DNS sortant en UDP/TCP 53 vers ces adresses. Le résolveur système n’est utilisé que si tous les résolveurs publics sont en erreur (pas en cas de NXDOMAIN).
 
 Les anciennes copies locales de `.env.*` ne doivent jamais être committées ni affichées dans les logs. Leur suppression nécessite de vérifier qu'elles ne sont plus utiles au retour arrière opérationnel.

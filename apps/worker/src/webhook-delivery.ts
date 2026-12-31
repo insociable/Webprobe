@@ -76,6 +76,14 @@ function pinnedLookup(addresses: readonly string[]): LookupFunction {
   };
 }
 
+export type WebhookPoster = (
+  url: URL,
+  addresses: readonly string[],
+  body: string,
+  headers: Record<string, string> | undefined,
+  timeoutMs: number,
+) => Promise<{ statusCode: number; location: string | null }>;
+
 export async function postWebhookJson(options: {
   url: string;
   kind: "webhook" | "slack" | "discord";
@@ -83,56 +91,38 @@ export async function postWebhookJson(options: {
   headers?: Record<string, string>;
   resolver?: DnsResolver;
   timeoutMs?: number;
+  poster?: WebhookPoster;
 }): Promise<{ statusCode: number }> {
   const resolver = options.resolver ?? defaultDnsResolver;
   const timeoutMs = options.timeoutMs ?? 8_000;
-  let currentUrl = options.url;
-  const deadline = Date.now() + timeoutMs;
-
-  for (let hop = 0; hop < 4; hop += 1) {
-    const remaining = deadline - Date.now();
-    if (remaining <= 0) {
-      const error = new Error("Webhook timed out") as NodeJS.ErrnoException;
-      error.code = "ETIMEDOUT";
-      throw error;
-    }
-    const target = await assertSafeWebhookDestination(
-      currentUrl,
-      hop === 0 ? options.kind : "webhook",
-      resolver,
-    );
-    const result = await sharedHostPoliteness.schedule(target.hostname, () =>
-      postOnce(
-        target.url,
-        target.addresses,
-        options.body,
-        options.headers,
-        remaining,
-      ),
-    );
-    if (
-      result.statusCode >= 300 &&
-      result.statusCode < 400 &&
-      result.location
-    ) {
-      currentUrl = new URL(result.location, target.url).toString();
-      continue;
-    }
-    if (result.statusCode < 200 || result.statusCode >= 300) {
-      const error = new Error(
-        "Webhook delivery failed",
-      ) as NodeJS.ErrnoException;
-      error.code = `HTTP_${result.statusCode}`;
-      throw error;
-    }
-    return { statusCode: result.statusCode };
+  const poster = options.poster ?? postOnce;
+  const target = await assertSafeWebhookDestination(
+    options.url,
+    options.kind,
+    resolver,
+  );
+  const result = await sharedHostPoliteness.schedule(target.hostname, () =>
+    poster(
+      target.url,
+      target.addresses,
+      options.body,
+      options.headers,
+      timeoutMs,
+    ),
+  );
+  if (result.statusCode >= 300 && result.statusCode < 400) {
+    const error = new Error(
+      "Webhook redirect refused",
+    ) as NodeJS.ErrnoException;
+    error.code = "redirect-not-allowed";
+    throw error;
   }
-
-  const error = new Error(
-    "Too many webhook redirects",
-  ) as NodeJS.ErrnoException;
-  error.code = "TOO_MANY_REDIRECTS";
-  throw error;
+  if (result.statusCode < 200 || result.statusCode >= 300) {
+    const error = new Error("Webhook delivery failed") as NodeJS.ErrnoException;
+    error.code = `HTTP_${result.statusCode}`;
+    throw error;
+  }
+  return { statusCode: result.statusCode };
 }
 
 function postOnce(

@@ -12,6 +12,7 @@ import {
   UptimeMonitorError,
   updateSiteAvailability,
 } from "@/lib/uptime-monitor";
+import { parseDatetimeLocalToUtc } from "@/lib/datetime-local";
 
 export type AvailabilityActionState = {
   error: string | null;
@@ -20,11 +21,18 @@ export type AvailabilityActionState = {
 
 const initialState: AvailabilityActionState = { error: null, message: null };
 
-function parseDateTime(value: FormDataEntryValue | null): string | null {
+function parseOffset(value: FormDataEntryValue | null): number | null {
+  if (typeof value !== "string" || !/^-?\d+$/.test(value.trim())) return null;
+  return Number(value);
+}
+
+function parseAvailabilityDateTime(
+  value: FormDataEntryValue | null,
+  offsetMinutes: number | null,
+): string | null {
   if (typeof value !== "string" || !value.trim()) return null;
-  const date = new Date(value);
-  if (Number.isNaN(date.getTime())) return null;
-  return date.toISOString();
+  if (offsetMinutes === null) return null;
+  return parseDatetimeLocalToUtc(value, offsetMinutes);
 }
 
 export async function updateAvailabilityAction(
@@ -47,12 +55,26 @@ export async function updateAvailabilityAction(
     .map((value) => value.trim())
     .filter(Boolean);
 
+  const offsetMinutes = parseOffset(formData.get("timezoneOffsetMinutes"));
+  const mutedRaw = formData.get("mutedUntil");
+  const maintenanceRaw = formData.get("maintenanceUntil");
+  if (
+    ((typeof mutedRaw === "string" && mutedRaw.trim()) ||
+      (typeof maintenanceRaw === "string" && maintenanceRaw.trim())) &&
+    offsetMinutes === null
+  ) {
+    return {
+      ...initialState,
+      error: "Le fuseau du navigateur est requis pour les fenêtres de silence.",
+    };
+  }
+
   const parsed = UptimeMonitorUpdateSchema.safeParse({
     enabled: formData.get("enabled") === "on",
     intervalMinutes: Number(formData.get("intervalMinutes")),
     extraUrls,
-    mutedUntil: parseDateTime(formData.get("mutedUntil")),
-    maintenanceUntil: parseDateTime(formData.get("maintenanceUntil")),
+    mutedUntil: parseAvailabilityDateTime(mutedRaw, offsetMinutes),
+    maintenanceUntil: parseAvailabilityDateTime(maintenanceRaw, offsetMinutes),
   });
   if (!parsed.success) {
     return {
@@ -89,6 +111,13 @@ export async function updateAvailabilityAction(
           ...initialState,
           error:
             "Les URL supplémentaires doivent appartenir au domaine vérifié.",
+        };
+      }
+      if (error.code === "plan-limit" || error.code === "invalid-interval") {
+        return {
+          ...initialState,
+          error:
+            "L’intervalle ou le nombre d’URL dépasse les limites de votre offre.",
         };
       }
     }

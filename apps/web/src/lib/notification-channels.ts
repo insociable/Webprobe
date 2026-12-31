@@ -17,7 +17,7 @@ import {
   isOfficialSlackWebhookUrl,
   maskSecretHint,
 } from "@agency-saas/security";
-import { and, asc, eq, inArray } from "drizzle-orm";
+import { and, asc, eq, gte, inArray } from "drizzle-orm";
 import { db } from "./database";
 import {
   canManageOrganization,
@@ -32,7 +32,8 @@ export class NotificationChannelError extends Error {
       | "invalid-destination"
       | "invalid-members"
       | "not-found"
-      | "limit",
+      | "limit"
+      | "rate-limit",
   ) {
     super(message);
     this.name = "NotificationChannelError";
@@ -250,6 +251,24 @@ export async function enqueueChannelTest(
     .limit(1);
   if (!channel) {
     throw new NotificationChannelError("Channel not found", "not-found");
+  }
+
+  const recent = await db
+    .select({ id: alertDeliveries.id })
+    .from(alertDeliveries)
+    .where(
+      and(
+        eq(alertDeliveries.channelId, channelId),
+        eq(alertDeliveries.eventKind, "test"),
+        gte(alertDeliveries.createdAt, new Date(Date.now() - 60_000)),
+      ),
+    )
+    .limit(1);
+  if (recent.length > 0) {
+    throw new NotificationChannelError(
+      "Test already sent recently",
+      "rate-limit",
+    );
   }
 
   await db.insert(alertDeliveries).values({

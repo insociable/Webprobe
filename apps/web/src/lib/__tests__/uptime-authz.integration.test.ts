@@ -1,7 +1,15 @@
 import { randomUUID } from "node:crypto";
 import { describe, expect, it } from "vitest";
-import { memberships, organizations, sites, users } from "@agency-saas/db";
+import {
+  memberships,
+  organizations,
+  sites,
+  uptimeChecks,
+  uptimeMonitors,
+  users,
+} from "@agency-saas/db";
 import { inArray } from "drizzle-orm";
+import { vi } from "vitest";
 import { db } from "../database";
 import {
   createNotificationChannel,
@@ -120,6 +128,53 @@ describeDatabase("uptime and channel authorization", () => {
       await expect(
         listNotificationChannels(otherOwnerId, organizationId),
       ).rejects.toBeInstanceOf(OrganizationAccessError);
+
+      const monitorId = randomUUID();
+      await db.insert(uptimeMonitors).values({
+        id: monitorId,
+        organizationId,
+        siteId,
+      });
+      const now = Date.now();
+      await db.insert(uptimeChecks).values(
+        Array.from({ length: 300 }, (_, index) => ({
+          organizationId,
+          siteId,
+          monitorId,
+          url: "https://example.com/",
+          scheduledFor: new Date(now - index * 60_000),
+          ok: true,
+          durationMs: 20,
+          checkedAt: new Date(now - index * 60_000),
+        })),
+      );
+      await db.insert(uptimeChecks).values({
+        organizationId,
+        siteId,
+        monitorId,
+        url: "https://status.example.com/",
+        scheduledFor: new Date(now),
+        ok: false,
+        durationMs: 900,
+        checkedAt: new Date(now),
+      });
+      const availability = await getSiteAvailability(
+        ownerId,
+        organizationId,
+        siteId,
+      );
+      expect(availability?.uptime24h).toBe(100);
+      expect(availability?.sparkline.every((value) => value === 20)).toBe(true);
+
+      vi.stubEnv("WEBPROBE_HOSTED_PLANS", "1");
+      await expect(
+        updateSiteAvailability(ownerId, organizationId, siteId, {
+          enabled: true,
+          intervalMinutes: 5,
+          extraUrls: [],
+        }),
+      ).rejects.toMatchObject({ code: "invalid-interval" });
+      vi.unstubAllEnvs();
     } finally {
       await db.delete(users).where(inArray(users.id, userIds));
       await db

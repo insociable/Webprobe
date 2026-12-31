@@ -420,6 +420,8 @@ export default async function SitePage({
           canManage={canManage}
           ownershipCurrent={availability.ownershipCurrent}
           allowedIntervals={availability.allowedIntervals}
+          maxExtraUrls={availability.maxExtraUrls}
+          planMinIntervalMinutes={availability.planMinIntervalMinutes}
           monitor={
             availability.monitor
               ? {

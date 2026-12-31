@@ -4,7 +4,6 @@ import {
   randomUUID,
   timingSafeEqual,
 } from "node:crypto";
-import { Resolver } from "node:dns/promises";
 import { siteVerificationChallenges, sites } from "@agency-saas/db";
 import { and, eq, isNull, sql } from "drizzle-orm";
 import {
@@ -13,6 +12,7 @@ import {
   getSiteOwnershipProofTtlMs,
   hasCurrentSiteOwnershipProof,
   matchesSiteOwnershipToken,
+  resolveTxtWithPublicResolvers,
   siteOwnershipRecordName,
 } from "@agency-saas/security";
 import { db } from "./database";
@@ -60,30 +60,31 @@ function tokenMatches(candidate: string, expectedHash: string): boolean {
   );
 }
 
-async function resolveTxtBounded(
+export async function resolveTxtBounded(
   name: string,
   resolver?: TxtResolver,
 ): Promise<string[][]> {
-  const dnsResolver = resolver ? undefined : new Resolver();
-  let timer: NodeJS.Timeout | undefined;
-  try {
-    return await Promise.race([
-      (resolver ?? ((recordName) => dnsResolver!.resolveTxt(recordName)))(name),
-      new Promise<never>((_, reject) => {
-        timer = setTimeout(() => {
-          dnsResolver?.cancel();
-          reject(
-            Object.assign(new Error("DNS TXT lookup timed out"), {
-              code: "ETIMEOUT",
-            }),
-          );
-        }, DNS_TIMEOUT_MS);
-        timer.unref();
-      }),
-    ]);
-  } finally {
-    if (timer) clearTimeout(timer);
+  if (resolver) {
+    let timer: NodeJS.Timeout | undefined;
+    try {
+      return await Promise.race([
+        resolver(name),
+        new Promise<never>((_, reject) => {
+          timer = setTimeout(() => {
+            reject(
+              Object.assign(new Error("DNS TXT lookup timed out"), {
+                code: "ETIMEOUT",
+              }),
+            );
+          }, DNS_TIMEOUT_MS);
+          timer.unref();
+        }),
+      ]);
+    } finally {
+      if (timer) clearTimeout(timer);
+    }
   }
+  return resolveTxtWithPublicResolvers(name, { timeoutMs: DNS_TIMEOUT_MS });
 }
 
 function hasCompleteOwnershipProof(site: OwnershipProofRow): boolean {

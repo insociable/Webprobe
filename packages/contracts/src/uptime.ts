@@ -15,6 +15,9 @@ export const UPTIME_CHECK_TIMEOUT_MS = 10_000;
 export const UPTIME_MAX_BODY_BYTES = 16_384;
 export const UPTIME_ALERT_COOLDOWN_MS = 15 * 60_000;
 export const UPTIME_MAX_WEBHOOK_ATTEMPTS = 6;
+export const UPTIME_CLOSED_INCIDENT_RETENTION_DAYS = 396;
+export const UPTIME_ALERT_DELIVERY_RETENTION_DAYS = 30;
+export const UPTIME_RETENTION_BATCH_SIZE = 5000;
 
 export const UptimeIntervalMinutesSchema = z.union([
   z.literal(1),

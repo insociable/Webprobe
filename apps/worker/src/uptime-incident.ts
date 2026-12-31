@@ -79,14 +79,19 @@ export function computeUptimePercent(
 }
 
 export function nextUptimeCheckAt(
-  now: Date,
+  scheduledFor: Date,
   intervalMinutes: number,
   random: () => number = Math.random,
+  now = scheduledFor,
 ): Date {
   const intervalMs = Math.max(1, intervalMinutes) * 60_000;
   const jitterCap = Math.min(30_000, Math.floor(intervalMs * 0.2));
   const jitterMs = Math.floor(Math.max(0, Math.min(1, random())) * jitterCap);
-  return new Date(now.getTime() + intervalMs + jitterMs);
+  let next = scheduledFor.getTime() + intervalMs + jitterMs;
+  while (next <= now.getTime()) {
+    next += intervalMs;
+  }
+  return new Date(next);
 }
 
 export function staggeredFirstCheckAt(
