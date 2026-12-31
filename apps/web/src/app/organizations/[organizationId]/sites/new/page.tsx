@@ -46,13 +46,14 @@ export default async function NewSitePage({ params }: NewSitePageProps) {
   return (
     <WorkspaceShell trail={[{ label: "Nouveau site" }]}>
       <section className="max-w-2xl">
-        <p className="am-kicker">Public Audit</p>
+        <p className="am-kicker">Premier audit</p>
         <h1 className="mt-4 text-4xl font-semibold tracking-[-0.045em] sm:text-5xl">
-          Auditez un site
+          Ajoutez l’adresse de votre site
         </h1>
         <p className="mt-4 max-w-xl leading-7 text-[#8793a8]">
-          Lancez une analyse bornée des éléments publiquement accessibles. Aucun
-          pentest actif et aucune vérification DNS ne sont nécessaires.
+          WebProbe regarde ce qu’un visiteur peut déjà voir. Il ne tente pas de
+          s’introduire dans le site, et le premier audit ne demande pas de
+          modification DNS.
         </p>
 
         <div className="am-panel mt-9 p-6 sm:p-8">
@@ -69,9 +70,9 @@ export default async function NewSitePage({ params }: NewSitePageProps) {
         </div>
 
         <p className="mt-5 max-w-xl text-xs leading-5 text-[#59647a]">
-          WebProbe respecte robots.txt, les budgets réseau et les limites du
-          Public Audit. Certaines parties du site peuvent donc ne pas être
-          analysées.
+          WebProbe respecte robots.txt et les limites de l’audit public.
+          Certaines parties du site peuvent donc ne pas être analysées. Ce
+          rapport n’est pas une certification.
         </p>
       </section>
     </WorkspaceShell>

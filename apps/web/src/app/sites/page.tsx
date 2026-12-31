@@ -94,16 +94,16 @@ export default async function SitesPage({
   };
 
   return (
-    <WorkspaceShell trail={[{ label: "Sites / Monitoring" }]}>
+    <WorkspaceShell trail={[{ label: "Mes sites" }]}>
       <section className="grid gap-6 border-b border-[#242d40] pb-9 sm:grid-cols-[1fr_auto] sm:items-end">
         <div>
-          <p className="am-kicker">Sites / Monitoring</p>
+          <p className="am-kicker">Mes sites</p>
           <h1 className="mt-4 text-4xl font-semibold tracking-[-0.045em] sm:text-5xl">
             Vos sites
           </h1>
           <p className="mt-4 max-w-2xl leading-7 text-[#8793a8]">
-            Gérez les sites suivis, leur vérification et l’état du monitoring
-            depuis un seul endroit.
+            Voyez quels sites demandent une correction, lesquels sont vérifiés,
+            et lancez un nouvel audit.
           </p>
         </div>
         {createSiteHref ? (
@@ -125,7 +125,7 @@ export default async function SitesPage({
         <form
           method="get"
           className="am-panel mb-7 grid gap-3 p-4 sm:grid-cols-2 lg:grid-cols-5"
-          aria-label="Filtres du parc"
+          aria-label="Filtres des sites"
         >
           <label className="text-xs text-[#9aa6b9]">
             Client ou organisation
@@ -302,7 +302,7 @@ export default async function SitesPage({
 
                   <div>
                     <p className="font-mono text-[10px] uppercase tracking-[0.12em] text-[#5f6b81]">
-                      Constats
+                      Problèmes relevés
                     </p>
                     <p className="mt-2 text-sm text-[#cdd5e4]">
                       {site.latestScan?.findingCount ?? "—"}

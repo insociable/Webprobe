@@ -6,7 +6,7 @@ const steps = [
   {
     number: "01",
     title: "Ajouter un site",
-    text: "Depuis Sites / Monitoring, enregistrez l’URL à observer. La création du site ne donne aucun droit supplémentaire sur la cible.",
+    text: "Depuis Mes sites, enregistrez l’adresse à observer. La création du site ne donne aucun droit supplémentaire sur la cible.",
   },
   {
     number: "02",
@@ -51,7 +51,7 @@ const steps = [
   {
     number: "10",
     title: "Supprimer un site",
-    text: "Dans Sites / Monitoring, ouvrez « ⋯ » sur la ligne du site puis choisissez « Supprimer le site ». Confirmez en retapant son nom. Cette action supprime définitivement le site, ses scans, rapports, liens publics, réglages, alertes et observations ; attendez la fin d’un scan actif avant de la lancer.",
+    text: "Dans Mes sites, ouvrez « ⋯ » sur la ligne du site puis choisissez « Supprimer le site ». Confirmez en retapant son nom. Cette action supprime définitivement le site, ses scans, rapports, liens publics, réglages, alertes et observations ; attendez la fin d’un scan actif avant de la lancer.",
   },
 ] as const;
 

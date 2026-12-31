@@ -408,15 +408,17 @@ select {
 
 .am-mobile-nav {
   display: flex;
-  gap: 1rem;
-  overflow-x: auto;
+  flex-wrap: wrap;
+  gap: 0.35rem 1rem;
   border-bottom: 1px solid var(--line);
-  padding: 0.7rem 1rem;
-  white-space: nowrap;
-  font-size: 0.78rem;
+  padding: 0.45rem 1rem 0.7rem;
+  font-size: 0.9rem;
 }
 
 .am-mobile-nav a {
+  display: inline-flex;
+  min-height: 44px;
+  align-items: center;
   color: var(--muted-strong);
 }
 

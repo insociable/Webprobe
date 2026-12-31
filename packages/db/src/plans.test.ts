@@ -82,4 +82,29 @@ describe("Private owner grant", () => {
       vi.unstubAllEnvs();
     }
   });
+
+  it("fails closed when the owner environment is incomplete", async () => {
+    vi.stubEnv("WEBPROBE_HOSTED_PLANS", "1");
+    vi.stubEnv("WEBPROBE_OWNER_ORGANIZATION_ID", "private-org");
+    vi.stubEnv("WEBPROBE_OWNER_USER_ID", "");
+    const reader = {
+      select: () => ({
+        from: () => ({
+          innerJoin: () => ({
+            where: () => ({
+              limit: async () => [
+                { userId: "private-user", role: "owner", verified: true },
+              ],
+            }),
+          }),
+          where: () => ({ limit: async () => [] }),
+        }),
+      }),
+    } as unknown as Parameters<typeof planFor>[0];
+    try {
+      expect(await planFor(reader, "private-org")).toBe("free");
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
 });

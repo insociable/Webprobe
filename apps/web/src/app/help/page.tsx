@@ -77,7 +77,7 @@ const faq = [
   {
     question: "Comment supprimer un site ?",
     answer:
-      "Depuis Sites / Monitoring, ouvrez le menu « ⋯ » de la ligne du site puis choisissez « Supprimer le site ». Seuls le propriétaire et les administrateurs peuvent le faire. Après confirmation en retapant le nom du site, ses scans, findings, rapports, liens publics, alertes, réglages et observations CVE sont supprimés définitivement. Un site ne peut pas être supprimé pendant un scan actif.",
+      "Depuis Mes sites, ouvrez le menu « ⋯ » de la ligne du site puis choisissez « Supprimer le site ». Seuls le propriétaire et les administrateurs peuvent le faire. Après confirmation en retapant le nom du site, ses scans, findings, rapports, liens publics, alertes, réglages et observations CVE sont supprimés définitivement. Un site ne peut pas être supprimé pendant un scan actif.",
   },
   {
     question: "WebProbe scanne-t-il les ports ?",

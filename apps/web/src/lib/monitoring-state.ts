@@ -36,7 +36,7 @@ export function getMonitoringState({
       key: "verification_required",
       label: "Vérification requise",
       detail:
-        "Public Audit uniquement tant que le domaine n’est pas vérifié par DNS.",
+        "Audit public uniquement tant que le domaine n’est pas vérifié par DNS.",
     };
   }
 
@@ -70,6 +70,6 @@ export function getMonitoringState({
     key: "verification_required",
     label: "Vérification requise",
     detail:
-      "Public Audit uniquement tant que le domaine n’est pas vérifié par DNS.",
+      "Audit public uniquement tant que le domaine n’est pas vérifié par DNS.",
   };
 }
