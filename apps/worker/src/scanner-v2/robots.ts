@@ -6,6 +6,7 @@ export type RobotsRule = {
 export type RobotsPolicy = {
   rules: RobotsRule[];
   sitemaps: string[];
+  crawlDelayMs?: number | null;
   /** An incomplete or excessive policy must never be interpreted as Allow. */
   unavailableReason?:
     | "document-too-large"
@@ -19,6 +20,7 @@ export type RobotsPolicy = {
 type RobotsGroup = {
   agents: string[];
   rules: RobotsRule[];
+  crawlDelaySeconds: number | null;
 };
 
 export const MAX_ROBOTS_BYTES = 65_536;
@@ -35,7 +37,12 @@ function normalizeAgent(value: string): string {
 function unavailablePolicy(
   reason: NonNullable<RobotsPolicy["unavailableReason"]>,
 ): RobotsPolicy {
-  return { rules: [], sitemaps: [], unavailableReason: reason };
+  return {
+    rules: [],
+    sitemaps: [],
+    crawlDelayMs: null,
+    unavailableReason: reason,
+  };
 }
 
 function hexValue(code: number): number {
@@ -181,7 +188,7 @@ function ruleMatches(
 
 export function parseRobotsTxt(
   text: string,
-  userAgent = "AgencyMonitor",
+  userAgent = "WebProbe",
   options: { completeAtByteLimit?: boolean } = {},
 ): RobotsPolicy {
   const byteLength = Buffer.byteLength(text, "utf8");
@@ -215,11 +222,20 @@ export function parseRobotsTxt(
 
     if (key === "user-agent") {
       if (!group || seenDirective) {
-        group = { agents: [], rules: [] };
+        group = { agents: [], rules: [], crawlDelaySeconds: null };
         groups.push(group);
         seenDirective = false;
       }
       group.agents.push(normalizeAgent(value));
+      continue;
+    }
+
+    if (key === "crawl-delay" && group) {
+      seenDirective = true;
+      const seconds = Number(value);
+      if (Number.isFinite(seconds) && seconds >= 0) {
+        group.crawlDelaySeconds = seconds;
+      }
       continue;
     }
 
@@ -254,9 +270,21 @@ export function parseRobotsTxt(
       ? specific
       : groups.filter((item) => item.agents.includes("*"));
 
+  const crawlDelaySeconds = selected
+    .map((item) => item.crawlDelaySeconds)
+    .filter((value): value is number => value !== null)
+    .reduce<number | null>(
+      (max, value) => (max === null ? value : Math.max(max, value)),
+      null,
+    );
+
   return {
     rules: selected.flatMap((item) => item.rules),
     sitemaps: [...new Set(sitemaps)].slice(0, 32),
+    crawlDelayMs:
+      crawlDelaySeconds === null
+        ? null
+        : Math.min(10_000, Math.round(crawlDelaySeconds * 1_000)),
   };
 }
 

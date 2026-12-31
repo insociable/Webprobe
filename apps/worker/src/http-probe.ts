@@ -9,6 +9,14 @@ import {
   defaultDnsResolver,
   type DnsResolver,
 } from "@agency-saas/security";
+import { crawlerUserAgent } from "./crawler/identity.js";
+import {
+  isRetryableStatus,
+  parseRetryAfterMs,
+  retryBackoffMs,
+  sharedHostPoliteness,
+} from "./crawler/politeness.js";
+import { DEFAULT_MAX_RETRIES } from "./crawler/config.js";
 
 export type ValidatedHttpTarget = Awaited<
   ReturnType<typeof assertPublicHttpUrl>
@@ -421,7 +429,7 @@ export const requestPinnedTarget: HttpRequester = async (
         lookup: pinnedLookup(target),
         headers: {
           accept: "text/html,application/xhtml+xml;q=0.9,*/*;q=0.1",
-          "user-agent": "AgencyMonitor/0.1 (+site-maintenance-monitor)",
+          "user-agent": crawlerUserAgent(),
         },
         setHost: true,
       },
@@ -484,6 +492,7 @@ export type BoundedTextFetchOptions = {
   maxBytes?: number;
   userAgent?: string;
   allowRedirect?: (from: URL, to: URL) => boolean;
+  maxRetries?: number;
 };
 
 export type BoundedTextFetchResult = {
@@ -491,12 +500,21 @@ export type BoundedTextFetchResult = {
   finalUrl: string;
   text: string;
   redirects: ProbeRedirect[];
+  headers?: Record<string, string>;
+};
+
+export type BoundedBytesFetchResult = {
+  statusCode: number;
+  finalUrl: string;
+  body: Buffer;
+  redirects: ProbeRedirect[];
+  headers: Record<string, string>;
 };
 
 type RawTextResponse = {
   statusCode: number;
   headers: IncomingHttpHeaders;
-  text: string;
+  body: Buffer;
 };
 
 function codedError(code: string, message: string): NodeJS.ErrnoException {
@@ -552,7 +570,7 @@ async function requestPinnedTextTarget(
           statusCode >= 300
         ) {
           response.destroy();
-          resolveOnce({ statusCode, headers, text: "" });
+          resolveOnce({ statusCode, headers, body: Buffer.alloc(0) });
           return;
         }
 
@@ -590,7 +608,7 @@ async function requestPinnedTextTarget(
           resolveOnce({
             statusCode,
             headers,
-            text: Buffer.concat(chunks).toString("utf8"),
+            body: Buffer.concat(chunks),
           });
         });
         response.once("error", rejectOnce);
@@ -609,17 +627,51 @@ export async function fetchBoundedTextResource(
   rawUrl: string,
   options: BoundedTextFetchOptions = {},
 ): Promise<BoundedTextFetchResult> {
+  const bytes = await fetchBoundedBytesResource(rawUrl, options);
+  return {
+    statusCode: bytes.statusCode,
+    finalUrl: bytes.finalUrl,
+    text: bytes.body.toString("utf8"),
+    redirects: bytes.redirects,
+    headers: bytes.headers,
+  };
+}
+
+function headerRecord(headers: IncomingHttpHeaders): Record<string, string> {
+  const result: Record<string, string> = {};
+  for (const [name, value] of Object.entries(headers)) {
+    const first = Array.isArray(value) ? value[0] : value;
+    if (typeof first === "string") result[name] = first.slice(0, 1_024);
+  }
+  return result;
+}
+
+function sleep(ms: number): Promise<void> {
+  return new Promise((resolve) => {
+    setTimeout(resolve, ms);
+  });
+}
+
+export async function fetchBoundedBytesResource(
+  rawUrl: string,
+  options: BoundedTextFetchOptions = {},
+): Promise<BoundedBytesFetchResult> {
   const resolver = options.resolver ?? defaultDnsResolver;
   const timeoutMs = Math.max(250, Math.min(options.timeoutMs ?? 5_000, 20_000));
   const maxRedirects = Math.max(0, Math.min(options.maxRedirects ?? 3, 5));
   const maxBytes = Math.max(1, Math.min(options.maxBytes ?? 65_536, 1_048_576));
-  const userAgent = options.userAgent?.trim() || "AgencyMonitor/1.0";
+  const userAgent = options.userAgent?.trim() || crawlerUserAgent();
+  const maxRetries = Math.max(
+    0,
+    Math.min(options.maxRetries ?? DEFAULT_MAX_RETRIES, 3),
+  );
   const allowRedirect =
     options.allowRedirect ??
     ((from: URL, to: URL) => from.origin === to.origin);
   const redirects: ProbeRedirect[] = [];
   const deadline = Date.now() + timeoutMs;
   let currentUrl = rawUrl;
+  let retryCount = 0;
 
   while (true) {
     const remainingMs = deadline - Date.now();
@@ -627,12 +679,21 @@ export async function fetchBoundedTextResource(
       throw codedError("ETIMEDOUT", "HTTP text fetch timed out");
     }
     const target = await assertPublicHttpUrl(currentUrl, resolver);
-    const response = await requestPinnedTextTarget(
-      target,
-      remainingMs,
-      maxBytes,
-      userAgent,
+    const response = await sharedHostPoliteness.schedule(target.hostname, () =>
+      requestPinnedTextTarget(target, remainingMs, maxBytes, userAgent),
     );
+    if (isRetryableStatus(response.statusCode) && retryCount < maxRetries) {
+      const retryAfter = parseRetryAfterMs(
+        firstHeaderValue(response.headers, "retry-after"),
+      );
+      const waitMs = Math.min(
+        retryBackoffMs(retryCount, retryAfter),
+        Math.max(0, deadline - Date.now()),
+      );
+      retryCount += 1;
+      if (waitMs > 0) await sleep(waitMs);
+      continue;
+    }
     const location = firstHeaderValue(response.headers, "location");
     if (redirectStatuses.has(response.statusCode) && location) {
       if (redirects.length >= maxRedirects) {
@@ -661,8 +722,9 @@ export async function fetchBoundedTextResource(
     return {
       statusCode: response.statusCode,
       finalUrl: target.url.toString(),
-      text: response.text,
+      body: response.body,
       redirects,
+      headers: headerRecord(response.headers),
     };
   }
 }
@@ -730,6 +792,7 @@ export async function probeHttpTarget(
   const redirects: ProbeRedirect[] = [];
   let currentUrl = rawUrl;
   let totalDurationMs = 0;
+  let retryCount = 0;
   const observedCookies: ProbeCookie[] = [];
 
   while (true) {
@@ -746,15 +809,17 @@ export async function probeHttpTarget(
     let accountingReported = false;
     let accountedBytes = 0;
     try {
-      response = await requester(
-        target,
-        requestTimeoutMs,
-        (bytes) => {
-          accountingReported = true;
-          accountedBytes += bytes;
-          options.accountTransferredBytes?.(bytes);
-        },
-        options.signal,
+      response = await sharedHostPoliteness.schedule(target.hostname, () =>
+        requester(
+          target,
+          requestTimeoutMs,
+          (bytes) => {
+            accountingReported = true;
+            accountedBytes += bytes;
+            options.accountTransferredBytes?.(bytes);
+          },
+          options.signal,
+        ),
       );
       if (options.requireTransferAccounting) {
         if (!accountingReported) {
@@ -767,6 +832,18 @@ export async function probeHttpTarget(
     } catch (error) {
       if (options.requireTransferAccounting) throw error;
       return networkFailure(reportSafeUrl(target.url), redirects, error);
+    }
+
+    if (
+      isRetryableStatus(response.statusCode) &&
+      retryCount < DEFAULT_MAX_RETRIES
+    ) {
+      const retryAfter = parseRetryAfterMs(
+        firstHeaderValue(response.headers, "retry-after"),
+      );
+      retryCount += 1;
+      await sleep(retryBackoffMs(retryCount - 1, retryAfter));
+      continue;
     }
 
     totalDurationMs += response.durationMs;

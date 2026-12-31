@@ -20,6 +20,13 @@ describe("browser crawl", () => {
         "https://example.com",
       ),
     ).toBe("https://example.com/next?token=secret");
+    expect(
+      normalizeInternalLink(
+        "/next/?utm_source=news&token=secret",
+        "https://example.com/start",
+        "https://example.com",
+      ),
+    ).toBe("https://example.com/next?token=secret");
 
     expect(
       normalizeInternalLink(
@@ -492,7 +499,10 @@ describe("browser crawl", () => {
       "https://example.com",
       "https://www.example.com",
     ]);
-    expect(seenUserAgents).toEqual(["AgencyMonitor/1.0", "AgencyMonitor/1.0"]);
+    expect(seenUserAgents).toEqual([
+      "WebProbe/0.1.0 (+https://webprobe.fr/robot)",
+      "WebProbe/0.1.0 (+https://webprobe.fr/robot)",
+    ]);
   });
 
   it("adopts only a conservative validated initial canonical redirect", async () => {
@@ -995,5 +1005,53 @@ describe("browser crawl", () => {
       }),
     ).rejects.toThrow("Browser scan deadline exceeded");
     expect(closed).toBe(true);
+  });
+
+  it("discovers sitemap URLs and records HTTP failure reasons", async () => {
+    let currentUrl = "about:blank";
+    const fakePage = {
+      on: () => fakePage,
+      goto: async (url: string) => {
+        currentUrl = url;
+        const status = url.endsWith("/missing") ? 404 : 200;
+        return { status: () => status } as unknown as Response;
+      },
+      url: () => currentUrl,
+      waitForTimeout: async () => undefined,
+      locator: () => ({ evaluateAll: async () => [] }),
+    } as unknown as Page;
+
+    const result = await runBrowserScan("https://example.com/", {
+      resolver: publicResolver,
+      maxPages: 3,
+      checkAccessibility: false,
+      crawlDelayMs: 0,
+      loadSitemapUrls: async () => [
+        "https://example.com/from-sitemap",
+        "https://example.com/missing",
+      ],
+      createSession: async () =>
+        ({
+          browser: {},
+          context: { newPage: async () => fakePage },
+          proxy: {},
+          pageCount: () => 1,
+          close: async () => undefined,
+        }) as unknown as IsolatedBrowserSession,
+    });
+
+    expect(result.observations.map((item) => item.url)).toEqual([
+      "https://example.com/",
+      "https://example.com/from-sitemap",
+      "https://example.com/missing",
+    ]);
+    expect(
+      result.scannerV2.crawl.urls.find(
+        (entry) => entry.url === "https://example.com/missing",
+      ),
+    ).toMatchObject({
+      statusCode: 404,
+      failureReason: "http-4xx",
+    });
   });
 });

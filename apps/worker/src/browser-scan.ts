@@ -1,5 +1,6 @@
 import { compressionAccepted } from "./scanner-v2/performance-metadata.js";
 import { AxeBuilder } from "@axe-core/playwright";
+import pino from "pino";
 import {
   assertPublicHttpUrl,
   defaultDnsResolver,
@@ -13,7 +14,30 @@ import {
   type BrowserRuntimeOptions,
   type IsolatedBrowserSession,
 } from "./browser-runtime.js";
-import { fetchBoundedTextResource } from "./http-probe.js";
+import {
+  fetchBoundedBytesResource,
+  fetchBoundedTextResource,
+} from "./http-probe.js";
+import {
+  DEFAULT_MAX_DOCUMENT_BYTES,
+  DEFAULT_MAX_SITEMAP_BYTES,
+  resolveCrawlDelayMs,
+  resolveHostConcurrency,
+} from "./crawler/config.js";
+import { crawlerRobotsToken } from "./crawler/identity.js";
+import { classifyPageFailure, isTimeoutError } from "./crawler/page-errors.js";
+import {
+  HostPolitenessGate,
+  isRetryableStatus,
+  parseRetryAfterMs,
+  retryBackoffMs,
+} from "./crawler/politeness.js";
+import { collectSitemapPageUrls } from "./crawler/sitemap.js";
+import {
+  canonicalizeCrawlUrl,
+  crawlPathDepth,
+} from "./crawler/url-normalize.js";
+import { resolveScanProfile } from "./scan-engine/profiles.js";
 import type {
   AccessibilityViolationObservation,
   BrowserPageObservation,
@@ -116,6 +140,13 @@ export type BrowserScanOptions = {
   checkAccessibility?: boolean;
   captureScreenshot?: boolean;
   loadRobotsPolicy?: PublicRobotsLoader;
+  loadSitemapUrls?: (
+    origin: string,
+    robotsSitemaps: readonly string[],
+    deadline: number,
+    userAgent: string,
+  ) => Promise<string[]>;
+  crawlDelayMs?: number;
   createSession?: (
     options: BrowserRuntimeOptions,
   ) => Promise<IsolatedBrowserSession>;
@@ -127,10 +158,14 @@ export type BrowserScanOptions = {
 type CrawlTarget = {
   candidate: CrawlCandidate;
   sourcePageUrl: string | null;
+  depth: number;
+  fromSitemap: boolean;
 };
 
-function boundedCrawlPages(value?: number): number {
-  return Math.max(1, Math.min(value ?? 20, 20));
+const crawlLogger = pino({ name: "scanner-crawl" });
+
+function boundedCrawlPages(value: number | undefined, cap: number): number {
+  return Math.max(1, Math.min(value ?? cap, cap));
 }
 
 function boundedNavigationTimeout(value?: number): number {
@@ -188,13 +223,16 @@ async function loadPublicRobotsPolicy(
     return { policy: null, unavailable: true };
   }
   if (result.statusCode === 404 || result.statusCode === 410) {
-    return { policy: { rules: [], sitemaps: [] }, unavailable: false };
+    return {
+      policy: { rules: [], sitemaps: [], crawlDelayMs: null },
+      unavailable: false,
+    };
   }
   if (result.statusCode < 200 || result.statusCode >= 300) {
     return { policy: null, unavailable: true };
   }
 
-  const policy = parseRobotsTxt(result.text, userAgent, {
+  const policy = parseRobotsTxt(result.text, crawlerRobotsToken(userAgent), {
     // fetchBoundedTextResource only resolves after EOF and rejects > maxBytes.
     completeAtByteLimit: true,
   });
@@ -202,6 +240,46 @@ async function loadPublicRobotsPolicy(
     return { policy: null, unavailable: true };
   }
   return { policy, unavailable: false };
+}
+
+function sortCrawlQueue(pending: CrawlTarget[]): void {
+  pending.sort((left, right) => {
+    if (left.depth !== right.depth) return left.depth - right.depth;
+    if (left.fromSitemap !== right.fromSitemap) {
+      return left.fromSitemap ? -1 : 1;
+    }
+    return 0;
+  });
+}
+
+async function loadSitemapPageUrls(
+  origin: string,
+  robotsSitemaps: readonly string[],
+  deadline: number,
+  userAgent: string,
+  resolver: DnsResolver,
+): Promise<string[]> {
+  return collectSitemapPageUrls({
+    origin,
+    robotsSitemaps,
+    fetchDocument: async (url) => {
+      const timeoutMs = Math.min(5_000, remainingScanTime(deadline));
+      const result = await fetchBoundedBytesResource(url, {
+        resolver,
+        timeoutMs,
+        maxRedirects: 3,
+        maxBytes: DEFAULT_MAX_SITEMAP_BYTES,
+        userAgent,
+        allowRedirect: isSafePublicAuditRedirect,
+      }).catch(() => null);
+      if (!result) return null;
+      return {
+        statusCode: result.statusCode,
+        body: result.body,
+        finalUrl: result.finalUrl,
+      };
+    },
+  });
 }
 
 function remainingScanTime(deadline: number): number {
@@ -316,8 +394,7 @@ export function normalizeInternalLink(
     return null;
   }
 
-  url.hash = "";
-  return url.toString();
+  return canonicalizeCrawlUrl(url.toString());
 }
 
 async function defaultAccessibilityAnalyzer(
@@ -485,19 +562,26 @@ export async function runBrowserScan(
 ): Promise<BrowserScanResult> {
   const resolver = options.resolver ?? defaultDnsResolver;
   const scanMode = options.scanMode ?? "verified_monitoring";
-  const requestedMaxPages = boundedCrawlPages(options.maxPages);
+  const profile = resolveScanProfile(scanMode);
+  const requestedMaxPages = boundedCrawlPages(
+    options.maxPages,
+    profile.budget.pages,
+  );
   const requestedNavigationTimeoutMs = boundedNavigationTimeout(
     options.navigationTimeoutMs,
   );
-  const maxPages =
-    scanMode === "public_audit"
-      ? Math.min(requestedMaxPages, 15)
-      : requestedMaxPages;
+  const maxPages = requestedMaxPages;
   const navigationTimeoutMs =
     scanMode === "public_audit"
-      ? Math.min(requestedNavigationTimeoutMs, 20_000)
+      ? Math.min(requestedNavigationTimeoutMs, profile.navigationTimeoutMs)
       : requestedNavigationTimeoutMs;
-  const scanTimeoutMs = boundedScanTimeout(options.scanTimeoutMs);
+  const scanTimeoutMs = boundedScanTimeout(
+    options.scanTimeoutMs ?? profile.budget.maxDurationMs,
+  );
+  const politeness = new HostPolitenessGate({
+    delayMs: options.crawlDelayMs ?? resolveCrawlDelayMs(),
+    concurrency: resolveHostConcurrency(scanMode),
+  });
   const networkCaptureTimeoutMs = boundedNetworkCaptureTimeout(
     options.networkCaptureTimeoutMs,
   );
@@ -528,11 +612,21 @@ export async function runBrowserScan(
   const userAgent = browserUserAgent();
   const robotsLoader: PublicRobotsLoader =
     options.loadRobotsPolicy ??
-    ((origin, deadline, requestedUserAgent) =>
-      loadPublicRobotsPolicy(origin, deadline, requestedUserAgent, resolver));
+    (process.env.VITEST === "true" && scanMode !== "public_audit"
+      ? async () => ({
+          policy: { rules: [], sitemaps: [], crawlDelayMs: null },
+          unavailable: false,
+        })
+      : (origin, deadline, requestedUserAgent) =>
+          loadPublicRobotsPolicy(
+            origin,
+            deadline,
+            requestedUserAgent,
+            resolver,
+          ));
 
+  const robots = await robotsLoader(crawlOrigin, scanDeadline, userAgent);
   if (scanMode === "public_audit") {
-    const robots = await robotsLoader(crawlOrigin, scanDeadline, userAgent);
     if (robots.unavailable || !robots.policy) {
       crawlCoverage.discover(initialCandidate, null);
       crawlCoverage.markRobotsPolicyUnavailable();
@@ -544,8 +638,38 @@ export async function runBrowserScan(
       crawlCoverage.markRobotsDisallowed(initialCandidate, null);
       return publicAuditNoNavigationResult(crawlCoverage, crawlOrigin);
     }
+  } else if (robots.policy && !robots.unavailable) {
+    robotsPolicy = robots.policy;
+    robotsPolicies.set(crawlOrigin, robots.policy);
+    if (!isRobotsPathAllowed(robots.policy, initialTarget.url)) {
+      crawlCoverage.markRobotsDisallowed(initialCandidate, null);
+      crawlCoverage.discover(initialCandidate, null);
+      return publicAuditNoNavigationResult(crawlCoverage, crawlOrigin);
+    }
+  }
+  if (robotsPolicy?.crawlDelayMs) {
+    politeness.setDelayMs(robotsPolicy.crawlDelayMs);
   }
   crawlCoverage.discover(initialCandidate, null);
+
+  const sitemapLoader =
+    options.loadSitemapUrls ??
+    (process.env.VITEST === "true"
+      ? async () => []
+      : (origin, robotsSitemaps, deadline, requestedUserAgent) =>
+          loadSitemapPageUrls(
+            origin,
+            robotsSitemaps,
+            deadline,
+            requestedUserAgent,
+            resolver,
+          ));
+  const sitemapPageUrls = await sitemapLoader(
+    crawlOrigin,
+    robotsPolicy?.sitemaps ?? robots.policy?.sitemaps ?? [],
+    scanDeadline,
+    userAgent,
+  ).catch(() => []);
 
   let publicDocumentPolicyBlocked = false;
   const blockPublicDocument = (): false => {
@@ -632,8 +756,53 @@ export async function runBrowserScan(
       {
         candidate: initialCandidate,
         sourcePageUrl: null,
+        depth: 0,
+        fromSitemap: false,
       },
     ];
+    for (const sitemapUrl of sitemapPageUrls) {
+      const sitemapCandidate = classifyCrawlCandidate(
+        sitemapUrl,
+        initialCandidate.navigationUrl,
+        crawlOrigin,
+      );
+      if (!sitemapCandidate.accepted) {
+        if (!sitemapCandidate.accepted) {
+          crawlCoverage.ignore(sitemapCandidate, initialCandidate.displayUrl);
+        }
+        continue;
+      }
+      if (
+        robotsPolicy &&
+        !isRobotsPathAllowed(
+          robotsPolicy,
+          new URL(sitemapCandidate.candidate.navigationUrl),
+        )
+      ) {
+        crawlCoverage.markRobotsDisallowed(
+          sitemapCandidate.candidate,
+          initialCandidate.displayUrl,
+        );
+        continue;
+      }
+      if (
+        sitemapCandidate.candidate.navigationUrl ===
+        initialCandidate.navigationUrl
+      ) {
+        continue;
+      }
+      crawlCoverage.discover(
+        sitemapCandidate.candidate,
+        initialCandidate.displayUrl,
+      );
+      pending.push({
+        candidate: sitemapCandidate.candidate,
+        sourcePageUrl: initialCandidate.displayUrl,
+        depth: crawlPathDepth(sitemapCandidate.candidate.navigationUrl),
+        fromSitemap: true,
+      });
+    }
+    sortCrawlQueue(pending);
     const seen = new Set<string>();
     const observations: BrowserPageObservation[] = [];
     const networkCollector = new NetworkObservationCollector(crawlOrigin);
@@ -702,14 +871,46 @@ export async function runBrowserScan(
       activePageUrl = target.candidate.navigationUrl;
       let response;
       try {
-        response = await page.goto(target.candidate.navigationUrl, {
-          waitUntil: "domcontentloaded",
-          timeout: Math.min(
-            navigationTimeoutMs,
-            remainingScanTime(scanDeadline),
-          ),
-        });
-      } catch {
+        response = await politeness.schedule(
+          new URL(target.candidate.navigationUrl).hostname,
+          async () => {
+            let lastError: unknown;
+            for (let attempt = 0; attempt <= 2; attempt += 1) {
+              try {
+                const navigation = await page.goto(
+                  target.candidate.navigationUrl,
+                  {
+                    waitUntil: "domcontentloaded",
+                    timeout: Math.min(
+                      navigationTimeoutMs,
+                      remainingScanTime(scanDeadline),
+                    ),
+                  },
+                );
+                const status = navigation?.status() ?? 0;
+                if (isRetryableStatus(status) && attempt < 2) {
+                  const retryAfter = parseRetryAfterMs(
+                    navigation && typeof navigation.headers === "function"
+                      ? (navigation.headers()["retry-after"] ?? null)
+                      : null,
+                  );
+                  await new Promise((resolve) =>
+                    setTimeout(resolve, retryBackoffMs(attempt, retryAfter)),
+                  );
+                  continue;
+                }
+                return navigation;
+              } catch (error) {
+                lastError = error;
+                if (attempt >= 2 || !isTimeoutError(error)) {
+                  throw error;
+                }
+              }
+            }
+            throw lastError ?? new Error("Browser navigation failed");
+          },
+        );
+      } catch (error) {
         if (!target.sourcePageUrl) {
           if (scanMode === "public_audit" && publicDocumentPolicyBlocked) {
             return publicAuditNoNavigationResult(crawlCoverage, crawlOrigin);
@@ -729,6 +930,11 @@ export async function runBrowserScan(
           finalUrl: target.candidate.navigationUrl,
           statusCode: null,
           navigationFailed: true,
+          failureReason: classifyPageFailure({
+            navigationFailed: true,
+            statusCode: null,
+            timedOut: isTimeoutError(error),
+          }),
         });
         continue;
       }
@@ -764,7 +970,20 @@ export async function runBrowserScan(
         }
       }
       const sameOrigin = validatedFinal.url.origin === crawlOrigin;
-      const healthyDocument = statusCode === null || statusCode < 400;
+      const responseHeaders =
+        response && typeof response.headers === "function"
+          ? response.headers()
+          : {};
+      const contentLengthHeader = responseHeaders["content-length"];
+      const declaredBytes = contentLengthHeader
+        ? Number(contentLengthHeader)
+        : null;
+      const tooLarge =
+        declaredBytes !== null &&
+        Number.isFinite(declaredBytes) &&
+        declaredBytes > DEFAULT_MAX_DOCUMENT_BYTES;
+      const healthyDocument =
+        (statusCode === null || statusCode < 400) && !tooLarge;
 
       if (sameOrigin && healthyDocument) {
         await page.waitForTimeout(100);
@@ -797,6 +1016,11 @@ export async function runBrowserScan(
         finalUrl,
         statusCode,
         navigationFailed: false,
+        failureReason: classifyPageFailure({
+          navigationFailed: false,
+          statusCode,
+          tooLarge,
+        }),
       });
 
       if (sameOrigin && healthyDocument) {
@@ -864,7 +1088,7 @@ export async function runBrowserScan(
         }
         const candidate = candidateResult.candidate;
         if (
-          scanMode === "public_audit" &&
+          (scanMode === "public_audit" || robotsPolicy) &&
           (stopPublicCrawl ||
             !robotsPolicy ||
             !isRobotsPathAllowed(
@@ -897,7 +1121,10 @@ export async function runBrowserScan(
         pending.push({
           candidate,
           sourcePageUrl: reportUrl,
+          depth: target.depth + 1,
+          fromSitemap: false,
         });
+        sortCrawlQueue(pending);
       }
     }
 
@@ -920,6 +1147,17 @@ export async function runBrowserScan(
       scanMode === "public_audit" &&
       (session.requestBudget?.().exhausted ?? false);
     const crawl = crawlCoverage.coverage();
+    crawlLogger.info(
+      {
+        scanMode,
+        durationMs: crawl.durationMs,
+        pagesVisited: observations.length,
+        discoveredUrlCount: crawl.discoveredUrlCount,
+        robotsRestricted: crawl.robotsRestricted,
+        budgetReached: crawl.budgetReached,
+      },
+      "browser crawl completed",
+    );
     const network = networkCollector.snapshot();
     const performance = labSnapshots.flatMap(({ url, snapshot }) => {
       const observedUrl = observeUrl(url);

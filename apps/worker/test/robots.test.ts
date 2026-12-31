@@ -9,12 +9,12 @@ import {
 } from "../src/scanner-v2/robots.js";
 
 describe("robots.txt policy", () => {
-  it("prefers AgencyMonitor rules over wildcard groups", () => {
+  it("prefers WebProbe rules over wildcard groups", () => {
     const policy = parseRobotsTxt(
       [
         "User-agent: *",
         "Disallow: /private/",
-        "User-agent: AgencyMonitor",
+        "User-agent: WebProbe",
         "Disallow: /agency-only/",
       ].join("\n"),
     );
@@ -135,7 +135,7 @@ describe("robots.txt policy", () => {
         new URL("https://example.com/public"),
       ),
     ).toBe(false);
-    const certifiedExactPolicy = parseRobotsTxt(exact, "AgencyMonitor", {
+    const certifiedExactPolicy = parseRobotsTxt(exact, "WebProbe", {
       completeAtByteLimit: true,
     });
     expect(certifiedExactPolicy.unavailableReason).toBeUndefined();
@@ -195,5 +195,21 @@ describe("robots.txt policy", () => {
     expect(
       parseRobotsTxt("User-agent: *\nDisallow: /bad\\path").unavailableReason,
     ).toBe("invalid-rule");
+  });
+
+  it("reads Crawl-delay for the selected agent and caps it", () => {
+    const policy = parseRobotsTxt(
+      [
+        "User-agent: *",
+        "Crawl-delay: 2",
+        "User-agent: WebProbe",
+        "Crawl-delay: 30",
+        "Disallow: /slow",
+      ].join("\n"),
+    );
+    expect(policy.crawlDelayMs).toBe(10_000);
+    expect(
+      isRobotsPathAllowed(policy, new URL("https://example.com/slow")),
+    ).toBe(false);
   });
 });

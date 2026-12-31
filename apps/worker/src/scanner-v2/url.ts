@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import { canonicalizeCrawlUrl } from "../crawler/url-normalize.js";
 
 export type ObservedUrl = {
   /** URL safe to retain in scan output. Query strings and fragments are removed. */
@@ -10,6 +11,10 @@ export type ObservedUrl = {
 };
 
 function fragmentFreeUrl(rawUrl: string): URL | null {
+  const canonical = canonicalizeCrawlUrl(rawUrl);
+  if (canonical) {
+    return new URL(canonical);
+  }
   try {
     const url = new URL(rawUrl);
     url.hash = "";

@@ -1,3 +1,4 @@
+import { resolvePageCap } from "../crawler/config.js";
 import type { ScanMode, ScanProfile } from "./types.js";
 
 const profiles: Record<ScanMode, ScanProfile> = {
@@ -69,7 +70,12 @@ for (const profile of Object.values(profiles)) {
 export function resolveScanProfile(mode: ScanMode): ScanProfile {
   const profile = profiles[mode];
   if (!profile) throw new Error("Unknown scan mode");
-  return profile;
+  const pages = resolvePageCap(mode);
+  if (pages === profile.budget.pages) return profile;
+  return Object.freeze({
+    ...profile,
+    budget: Object.freeze({ ...profile.budget, pages }),
+  });
 }
 
 export function resolveLegacyBrowserOptions(

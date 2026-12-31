@@ -17,6 +17,10 @@ import {
   type SafeBrowserProxy,
 } from "./safe-browser-proxy.js";
 import type { ProbeCookie } from "./http-probe.js";
+import {
+  crawlerUserAgent,
+  DEFAULT_CRAWLER_USER_AGENT,
+} from "./crawler/identity.js";
 import type { analyzeObservedPerformance } from "./scanner-v2/performance-analysis.js";
 import type { CookieConsentObservation } from "./scan-engine/cookie-consent-observation.js";
 
@@ -123,16 +127,14 @@ export type IsolatedBrowserSession = {
 
 const verifiedMonitoringMethods = new Set(["GET", "HEAD", "OPTIONS"]);
 const publicAuditMethods = new Set(["GET", "HEAD"]);
-const defaultBrowserUserAgent = "AgencyMonitor/1.0";
 const defaultPublicAuditMaxRequests = 200;
 const defaultPublicAuditMaxRequestsPerHostname = 80;
 
 export function browserUserAgent(): string {
-  const configured = process.env.AGENCY_MONITOR_USER_AGENT?.trim();
-  return configured && configured.length <= 200
-    ? configured
-    : defaultBrowserUserAgent;
+  return crawlerUserAgent();
 }
+
+export { DEFAULT_CRAWLER_USER_AGENT };
 
 const chromiumSafetyArgs = [
   "--disable-background-networking",

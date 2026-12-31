@@ -30,6 +30,7 @@ export type ScannerV2PersistentSummary = {
     budgetReached: boolean;
     robotsRestricted: boolean;
     robotsPolicyUnavailable: boolean;
+    durationMs?: number;
   };
   network: {
     issueCount: number;
@@ -308,6 +309,9 @@ export function summarizeScannerV2(
       budgetReached: scannerV2.crawl.budgetReached,
       robotsRestricted: scannerV2.crawl.robotsRestricted,
       robotsPolicyUnavailable: scannerV2.crawl.robotsPolicyUnavailable,
+      ...(typeof scannerV2.crawl.durationMs === "number"
+        ? { durationMs: scannerV2.crawl.durationMs }
+        : {}),
     },
     network: {
       issueCount: scannerV2.network.issues.length,
