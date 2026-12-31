@@ -5,7 +5,8 @@ import {
   randomBytes,
   timingSafeEqual,
 } from "node:crypto";
-import { lookup as dnsLookup } from "node:dns/promises";
+import { lookup as dnsLookup, Resolver } from "node:dns/promises";
+import { isIP } from "node:net";
 import ipaddr from "ipaddr.js";
 
 export class UnsafeTargetError extends Error {
@@ -249,6 +250,136 @@ export function encryptReportShareToken(token: string, secret: string): string {
   ].join(".");
 }
 
+const secretCiphertextPattern =
+  /^v1\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/;
+
+export function getSecretEncryptionKey(
+  env: NodeJS.ProcessEnv = process.env,
+): string {
+  const dedicated = env.WEBPROBE_SECRET_ENCRYPTION_KEY?.trim();
+  const fallback = env.BETTER_AUTH_SECRET?.trim();
+  if (env.NODE_ENV === "production" && (!dedicated || dedicated === fallback)) {
+    throw new Error(
+      "Production requires a distinct WEBPROBE_SECRET_ENCRYPTION_KEY",
+    );
+  }
+  const secret = dedicated || fallback;
+  if (!secret || secret.length < 32) {
+    throw new Error(
+      "Secret encryption key must contain at least 32 characters",
+    );
+  }
+  return secret;
+}
+
+function secretEncryptionKeyBytes(secret: string): Buffer {
+  if (secret.length < 32) {
+    throw new Error(
+      "Secret encryption key must contain at least 32 characters",
+    );
+  }
+  return createHash("sha256").update(secret, "utf8").digest();
+}
+
+export function encryptSecret(plaintext: string, secret: string): string {
+  if (!plaintext || plaintext.length > 4096) {
+    throw new Error("Invalid secret payload");
+  }
+  const iv = randomBytes(12);
+  const cipher = createCipheriv(
+    "aes-256-gcm",
+    secretEncryptionKeyBytes(secret),
+    iv,
+  );
+  const ciphertext = Buffer.concat([
+    cipher.update(plaintext, "utf8"),
+    cipher.final(),
+  ]);
+  const tag = cipher.getAuthTag();
+  return [
+    "v1",
+    iv.toString("base64url"),
+    ciphertext.toString("base64url"),
+    tag.toString("base64url"),
+  ].join(".");
+}
+
+export function decryptSecret(encrypted: string, secret: string): string {
+  if (!secretCiphertextPattern.test(encrypted)) {
+    throw new Error("Invalid encrypted secret");
+  }
+  const parts = encrypted.split(".");
+  const [, ivValue, ciphertextValue, tagValue] = parts;
+  if (!ivValue || !ciphertextValue || !tagValue) {
+    throw new Error("Invalid encrypted secret");
+  }
+  try {
+    const iv = Buffer.from(ivValue, "base64url");
+    const ciphertext = Buffer.from(ciphertextValue, "base64url");
+    const tag = Buffer.from(tagValue, "base64url");
+    if (iv.length !== 12 || tag.length !== 16 || ciphertext.length === 0) {
+      throw new Error("Invalid encrypted secret");
+    }
+    const decipher = createDecipheriv(
+      "aes-256-gcm",
+      secretEncryptionKeyBytes(secret),
+      iv,
+    );
+    decipher.setAuthTag(tag);
+    return Buffer.concat([
+      decipher.update(ciphertext),
+      decipher.final(),
+    ]).toString("utf8");
+  } catch {
+    throw new Error("Invalid encrypted secret");
+  }
+}
+
+export function maskSecretHint(value: string): string {
+  const trimmed = value.trim();
+  try {
+    const url = new URL(trimmed);
+    const tail = trimmed.slice(-4);
+    return `${url.hostname} …${tail}`;
+  } catch {
+    if (trimmed.length <= 4) return "••••";
+    return `…${trimmed.slice(-4)}`;
+  }
+}
+
+const slackWebhookHosts = new Set(["hooks.slack.com"]);
+const discordWebhookHosts = new Set(["discord.com", "discordapp.com"]);
+
+export function isOfficialSlackWebhookUrl(rawUrl: string): boolean {
+  try {
+    const url = new URL(rawUrl);
+    return (
+      url.protocol === "https:" &&
+      slackWebhookHosts.has(url.hostname.toLowerCase()) &&
+      url.pathname.startsWith("/services/") &&
+      !url.username &&
+      !url.password
+    );
+  } catch {
+    return false;
+  }
+}
+
+export function isOfficialDiscordWebhookUrl(rawUrl: string): boolean {
+  try {
+    const url = new URL(rawUrl);
+    return (
+      url.protocol === "https:" &&
+      discordWebhookHosts.has(url.hostname.toLowerCase()) &&
+      url.pathname.startsWith("/api/webhooks/") &&
+      !url.username &&
+      !url.password
+    );
+  } catch {
+    return false;
+  }
+}
+
 export function decryptReportShareToken(
   encrypted: string,
   secret: string,
@@ -422,4 +553,122 @@ export function hasCurrentSiteOwnershipProof(
   } catch {
     return false;
   }
+}
+
+export const DEFAULT_DNS_VERIFY_RESOLVERS = [
+  "1.1.1.1",
+  "1.0.0.1",
+  "8.8.8.8",
+  "9.9.9.9",
+] as const;
+
+export function parseDnsVerifyResolvers(
+  env: NodeJS.ProcessEnv = process.env,
+): string[] {
+  const raw = env.WEBPROBE_DNS_VERIFY_RESOLVERS?.trim();
+  if (!raw) return [...DEFAULT_DNS_VERIFY_RESOLVERS];
+  const servers = raw
+    .split(",")
+    .map((value) => value.trim())
+    .filter(Boolean);
+  if (servers.length === 0) return [...DEFAULT_DNS_VERIFY_RESOLVERS];
+  for (const server of servers) {
+    if (isIP(server) === 0) {
+      throw new Error(
+        "WEBPROBE_DNS_VERIFY_RESOLVERS must be a comma-separated list of IP addresses",
+      );
+    }
+  }
+  return servers;
+}
+
+export type TxtLookup = (hostname: string) => Promise<string[][]>;
+
+async function withDnsTimeout<T>(
+  work: Promise<T>,
+  timeoutMs: number,
+  cancel?: () => void,
+): Promise<T> {
+  let timer: NodeJS.Timeout | undefined;
+  try {
+    return await Promise.race([
+      work,
+      new Promise<never>((_, reject) => {
+        timer = setTimeout(() => {
+          cancel?.();
+          reject(
+            Object.assign(new Error("DNS TXT lookup timed out"), {
+              code: "ETIMEOUT",
+            }),
+          );
+        }, timeoutMs);
+        timer.unref();
+      }),
+    ]);
+  } finally {
+    if (timer) clearTimeout(timer);
+  }
+}
+
+export async function resolveTxtWithPublicResolvers(
+  name: string,
+  options: {
+    servers?: readonly string[];
+    timeoutMs?: number;
+    queryServer?: (server: string, hostname: string) => Promise<string[][]>;
+    systemLookup?: TxtLookup;
+  } = {},
+): Promise<string[][]> {
+  const servers = options.servers ?? parseDnsVerifyResolvers();
+  const publicTimeoutMs = options.timeoutMs ?? 3_000;
+  const fallbackTimeoutMs = 2_000;
+  const queryServer =
+    options.queryServer ??
+    (async (server, hostname) => {
+      const resolver = new Resolver();
+      resolver.setServers([server]);
+      return withDnsTimeout(
+        resolver.resolveTxt(hostname),
+        publicTimeoutMs,
+        () => resolver.cancel(),
+      );
+    });
+  const systemLookup =
+    options.systemLookup ??
+    (async (hostname) => {
+      const resolver = new Resolver();
+      return withDnsTimeout(
+        resolver.resolveTxt(hostname),
+        fallbackTimeoutMs,
+        () => resolver.cancel(),
+      );
+    });
+
+  const successes: string[][] = [];
+  let errorCount = 0;
+  let missingCount = 0;
+
+  await Promise.all(
+    servers.map(async (server) => {
+      try {
+        const records = await queryServer(server, name);
+        successes.push(...records);
+      } catch (error) {
+        if (classifyOwnershipDnsFailure(error) === "missing") {
+          missingCount += 1;
+        } else {
+          errorCount += 1;
+        }
+      }
+    }),
+  );
+
+  if (successes.length > 0) return successes;
+  if (errorCount === servers.length) {
+    return systemLookup(name);
+  }
+  const missing = Object.assign(new Error("DNS TXT record not found"), {
+    code: missingCount > 0 ? "ENOTFOUND" : "ETIMEOUT",
+  });
+  throw missing;
 }

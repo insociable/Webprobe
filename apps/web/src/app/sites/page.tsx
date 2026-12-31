@@ -253,6 +253,11 @@ export default async function SitesPage({
                         <span className="rounded-md border border-[#303a50] px-2 py-1 font-mono text-[10px] uppercase tracking-[0.08em] text-[#9aa6ba]">
                           {site.included ? monitoringState.label : "Hors quota"}
                         </span>
+                        {site.availabilityDown ? (
+                          <span className="rounded-md border border-amber-300/40 px-2 py-1 font-mono text-[10px] uppercase tracking-[0.08em] text-amber-100">
+                            Indisponible
+                          </span>
+                        ) : null}
                       </div>
                       <p className="mt-2 break-all text-sm text-[#6f7b91]">
                         {site.canonicalUrl}

@@ -204,6 +204,13 @@
       "when": 1798719298470,
       "tag": "0028_organization_invitations",
       "breakpoints": true
+    },
+    {
+      "idx": 29,
+      "version": "7",
+      "when": 1798723005262,
+      "tag": "0029_uptime_monitoring",
+      "breakpoints": true
     }
   ]
 }

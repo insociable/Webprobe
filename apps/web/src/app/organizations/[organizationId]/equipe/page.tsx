@@ -50,6 +50,14 @@ export default async function OrganizationTeamPage({
         <p className="mt-3 text-sm text-[#c5cedd]">
           {team.seats.used} / {team.seats.limit} membres
         </p>
+        <p className="mt-3 text-sm">
+          <a
+            className="underline"
+            href={`/organizations/${organizationId}/alertes`}
+          >
+            Canaux d’alerte
+          </a>
+        </p>
       </section>
       <PendingInvitations
         description="Vous pouvez rejoindre une autre organisation avec l’adresse de ce compte."

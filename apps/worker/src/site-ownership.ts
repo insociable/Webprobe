@@ -1,4 +1,3 @@
-import { Resolver } from "node:dns/promises";
 import { sites } from "@agency-saas/db";
 import {
   canonicalSiteOrigin,
@@ -6,6 +5,7 @@ import {
   getSiteOwnershipProofTtlMs,
   hasCurrentSiteOwnershipProof,
   matchesSiteOwnershipToken,
+  resolveTxtWithPublicResolvers,
   siteOwnershipRecordName,
 } from "@agency-saas/security";
 import { and, eq, isNull, sql } from "drizzle-orm";
@@ -47,22 +47,21 @@ async function resolveTxtBounded(
   signal: AbortSignal | undefined,
 ): Promise<string[][]> {
   if (signal?.aborted) throw new Error("Ownership lookup aborted");
-  const dns = resolver ? undefined : new Resolver();
   let timer: NodeJS.Timeout | undefined;
   let onAbort: (() => void) | undefined;
   try {
     return await Promise.race([
-      (resolver ?? ((hostname) => dns!.resolveTxt(hostname)))(name),
+      (resolver ?? ((hostname) => resolveTxtWithPublicResolvers(hostname)))(
+        name,
+      ),
       new Promise<never>((_, reject) => {
         timer = setTimeout(() => {
-          dns?.cancel();
           reject(Object.assign(new Error("DNS timeout"), { code: "ETIMEOUT" }));
-        }, 5_000);
+        }, 7_000);
         timer.unref();
       }),
       new Promise<never>((_, reject) => {
         onAbort = () => {
-          dns?.cancel();
           reject(new Error("Ownership lookup aborted"));
         };
         signal?.addEventListener("abort", onAbort, { once: true });
