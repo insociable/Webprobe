@@ -1,4 +1,18 @@
 import type { NextConfig } from "next";
+import { hstsHeaderValue, shouldSendHsts } from "./src/lib/security-headers";
+
+const securityHeaders = [
+  { key: "X-Content-Type-Options", value: "nosniff" },
+  { key: "X-Frame-Options", value: "DENY" },
+  { key: "Referrer-Policy", value: "strict-origin-when-cross-origin" },
+  {
+    key: "Permissions-Policy",
+    value: "geolocation=(), camera=(), microphone=()",
+  },
+  ...(shouldSendHsts()
+    ? [{ key: "Strict-Transport-Security", value: hstsHeaderValue }]
+    : []),
+];
 
 const nextConfig: NextConfig = {
   poweredByHeader: false,
@@ -6,19 +20,7 @@ const nextConfig: NextConfig = {
     return [
       {
         source: "/:path*",
-        headers: [
-          { key: "X-Content-Type-Options", value: "nosniff" },
-          { key: "X-Frame-Options", value: "DENY" },
-          { key: "Referrer-Policy", value: "strict-origin-when-cross-origin" },
-          {
-            key: "Permissions-Policy",
-            value: "geolocation=(), camera=(), microphone=()",
-          },
-          {
-            key: "Content-Security-Policy",
-            value: "frame-ancestors 'none'; base-uri 'self'; object-src 'none'",
-          },
-        ],
+        headers: securityHeaders,
       },
       {
         source: "/r/:path*",
