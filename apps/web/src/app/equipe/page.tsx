@@ -3,7 +3,9 @@ import { redirect } from "next/navigation";
 import { WorkspaceShell } from "@/components/product-shell";
 import { requireCurrentSession } from "@/lib/current-session";
 import { getUserMemberships } from "@/lib/membership-context";
+import { listPendingInvitationsForEmail } from "@/lib/organization-invitations";
 import { organizationRoleLabel } from "@/lib/organization-permissions";
+import { PendingInvitations } from "../onboarding/pending-invitations";
 
 export default async function TeamIndexPage() {
   const session = await requireCurrentSession();
@@ -12,9 +14,20 @@ export default async function TeamIndexPage() {
   if (memberships.length === 1) {
     redirect(`/organizations/${memberships[0]!.organizationId}/equipe`);
   }
+  const pendingInvitations = await listPendingInvitationsForEmail(
+    session.user.email,
+  );
 
   return (
     <WorkspaceShell trail={[{ label: "Équipe" }]}>
+      <PendingInvitations
+        description="Vous pouvez rejoindre une autre organisation avec l’adresse de ce compte."
+        invitations={pendingInvitations.map((invitation) => ({
+          id: invitation.id,
+          organizationName: invitation.organizationName,
+          roleLabel: organizationRoleLabel(invitation.role),
+        }))}
+      />
       <section className="border-b border-[#242d40] pb-8">
         <p className="am-kicker">Organisations</p>
         <h1 className="mt-4 text-4xl font-semibold tracking-[-0.045em]">

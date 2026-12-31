@@ -20,6 +20,7 @@ vi.mock("../email", () => ({
 
 import { db } from "../database";
 import {
+  acceptOrganizationInvitationById,
   acceptOrganizationInvitationByToken,
   changeOrganizationMemberRole,
   hashInvitationToken,
@@ -27,6 +28,7 @@ import {
   listOrganizationTeam,
   OrganizationInvitationError,
   removeOrganizationMember,
+  resendOrganizationInvitation,
   revokeOrganizationInvitation,
 } from "../organization-invitations";
 import { OrganizationAccessError } from "../organization-site-service";
@@ -239,6 +241,214 @@ describeIntegration("organization invitations", () => {
         token: revokedToken,
       }),
     ).rejects.toMatchObject({ code: "invalid" });
+  });
+
+  it("allows a new invite after the previous invitation expired", async () => {
+    const fixture = await seedOrg();
+    mocks.sendOrganizationInvitationEmail.mockResolvedValue(undefined);
+    const email = `reinvite-${randomUUID()}@example.invalid`;
+    await inviteOrganizationMember({
+      actorUserId: fixture.ownerId,
+      organizationId: fixture.organizationId,
+      email,
+      role: "member",
+    });
+    const expiredToken = tokenFromLastEmail();
+    const createdAt = new Date(Date.now() - 8 * 24 * 60 * 60 * 1000);
+    await db
+      .update(organizationInvitations)
+      .set({
+        createdAt,
+        expiresAt: new Date(createdAt.getTime() + 1000),
+      })
+      .where(eq(organizationInvitations.email, email));
+
+    await inviteOrganizationMember({
+      actorUserId: fixture.ownerId,
+      organizationId: fixture.organizationId,
+      email,
+      role: "admin",
+    });
+    const freshToken = tokenFromLastEmail();
+    expect(freshToken).not.toBe(expiredToken);
+
+    const inviteeId = randomUUID();
+    await db.insert(users).values({
+      id: inviteeId,
+      email,
+      displayName: "Reinvite",
+      emailVerified: true,
+    });
+    await expect(
+      acceptOrganizationInvitationByToken({
+        userId: inviteeId,
+        userEmail: email,
+        token: expiredToken,
+      }),
+    ).rejects.toMatchObject({ code: "invalid" });
+    await acceptOrganizationInvitationByToken({
+      userId: inviteeId,
+      userEmail: email,
+      token: freshToken,
+    });
+    const [joined] = await db
+      .select()
+      .from(memberships)
+      .where(eq(memberships.userId, inviteeId));
+    expect(joined?.role).toBe("admin");
+  });
+
+  it("invalidates the previous token when an invitation is resent", async () => {
+    const fixture = await seedOrg();
+    mocks.sendOrganizationInvitationEmail.mockResolvedValue(undefined);
+    const email = `resend-${randomUUID()}@example.invalid`;
+    await inviteOrganizationMember({
+      actorUserId: fixture.ownerId,
+      organizationId: fixture.organizationId,
+      email,
+      role: "member",
+    });
+    const oldToken = tokenFromLastEmail();
+    const team = await listOrganizationTeam(
+      fixture.ownerId,
+      fixture.organizationId,
+    );
+    const pending = team.invitations.find((row) => row.email === email);
+    await resendOrganizationInvitation({
+      actorUserId: fixture.ownerId,
+      organizationId: fixture.organizationId,
+      invitationId: pending!.id,
+    });
+    const newToken = tokenFromLastEmail();
+    expect(newToken).not.toBe(oldToken);
+
+    const inviteeId = randomUUID();
+    await db.insert(users).values({
+      id: inviteeId,
+      email,
+      displayName: "Resend",
+      emailVerified: true,
+    });
+    await expect(
+      acceptOrganizationInvitationByToken({
+        userId: inviteeId,
+        userEmail: email,
+        token: oldToken,
+      }),
+    ).rejects.toMatchObject({ code: "invalid" });
+    await acceptOrganizationInvitationByToken({
+      userId: inviteeId,
+      userEmail: email,
+      token: newToken,
+    });
+  });
+
+  it("refuses accept-by-id when the signed-in email does not match", async () => {
+    const fixture = await seedOrg();
+    mocks.sendOrganizationInvitationEmail.mockResolvedValue(undefined);
+    const email = `byid-${randomUUID()}@example.invalid`;
+    await inviteOrganizationMember({
+      actorUserId: fixture.ownerId,
+      organizationId: fixture.organizationId,
+      email,
+      role: "member",
+    });
+    const team = await listOrganizationTeam(
+      fixture.ownerId,
+      fixture.organizationId,
+    );
+    const pending = team.invitations.find((row) => row.email === email);
+    await expect(
+      acceptOrganizationInvitationById({
+        userId: fixture.outsiderId,
+        userEmail: `outsider-${fixture.outsiderId}@example.invalid`,
+        invitationId: pending!.id,
+      }),
+    ).rejects.toMatchObject({ code: "invalid" });
+  });
+
+  it("prevents an admin from acting on an owner", async () => {
+    const fixture = await seedOrg();
+    const adminId = randomUUID();
+    await db.insert(users).values({
+      id: adminId,
+      email: `admin-${adminId}@example.invalid`,
+      displayName: "Admin",
+      emailVerified: true,
+    });
+    await db.insert(memberships).values({
+      organizationId: fixture.organizationId,
+      userId: adminId,
+      role: "admin",
+    });
+    const team = await listOrganizationTeam(
+      fixture.ownerId,
+      fixture.organizationId,
+    );
+    const ownerMembership = team.members.find(
+      (member) => member.userId === fixture.ownerId,
+    );
+    await expect(
+      changeOrganizationMemberRole({
+        actorUserId: adminId,
+        organizationId: fixture.organizationId,
+        membershipId: ownerMembership!.membershipId,
+        role: "admin",
+      }),
+    ).rejects.toMatchObject({ code: "forbidden" });
+    await expect(
+      removeOrganizationMember({
+        actorUserId: adminId,
+        organizationId: fixture.organizationId,
+        membershipId: ownerMembership!.membershipId,
+      }),
+    ).rejects.toMatchObject({ code: "forbidden" });
+    await expect(
+      inviteOrganizationMember({
+        actorUserId: adminId,
+        organizationId: fixture.organizationId,
+        email: `owner-invite-${randomUUID()}@example.invalid`,
+        role: "owner",
+      }),
+    ).rejects.toMatchObject({ code: "forbidden" });
+  });
+
+  it("caps an organisation at 5 seats including pending invitations", async () => {
+    const fixture = await seedOrg();
+    mocks.sendOrganizationInvitationEmail.mockResolvedValue(undefined);
+    vi.stubEnv("WEBPROBE_ORG_SEAT_LIMIT", "");
+
+    for (let index = 0; index < 3; index += 1) {
+      await inviteOrganizationMember({
+        actorUserId: fixture.ownerId,
+        organizationId: fixture.organizationId,
+        email: `seat-${index}-${randomUUID()}@example.invalid`,
+        role: "member",
+      });
+    }
+
+    const team = await listOrganizationTeam(
+      fixture.ownerId,
+      fixture.organizationId,
+    );
+    expect(team.seats).toEqual({ used: 5, limit: 5 });
+
+    await expect(
+      inviteOrganizationMember({
+        actorUserId: fixture.ownerId,
+        organizationId: fixture.organizationId,
+        email: `seat-overflow-${randomUUID()}@example.invalid`,
+        role: "member",
+      }),
+    ).rejects.toMatchObject({ code: "seat-limit" });
+
+    vi.stubEnv("WEBPROBE_ORG_SEAT_LIMIT", "10");
+    await inviteOrganizationMember({
+      actorUserId: fixture.ownerId,
+      organizationId: fixture.organizationId,
+      email: `seat-override-${randomUUID()}@example.invalid`,
+      role: "member",
+    });
   });
 
   it("refuses to remove or demote the last owner and protects the owner account", async () => {

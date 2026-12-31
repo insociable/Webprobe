@@ -21,6 +21,7 @@ const describeDatabase =
 describeDatabase("CSV export tenant isolation", () => {
   it("exports only the current organization and sanitizes formula cells", async () => {
     const ownerId = randomUUID();
+    const memberId = randomUUID();
     const outsiderId = randomUUID();
     const organizationId = randomUUID();
     const otherOrganizationId = randomUUID();
@@ -35,6 +36,11 @@ describeDatabase("CSV export tenant isolation", () => {
         displayName: "Owner",
       },
       {
+        id: memberId,
+        email: `csv-member-${memberId}@example.invalid`,
+        displayName: "Member",
+      },
+      {
         id: outsiderId,
         email: `csv-out-${outsiderId}@example.invalid`,
         displayName: "Outsider",
@@ -46,6 +52,7 @@ describeDatabase("CSV export tenant isolation", () => {
     ]);
     await db.insert(memberships).values([
       { organizationId, userId: ownerId, role: "owner" },
+      { organizationId, userId: memberId, role: "member" },
       {
         organizationId: otherOrganizationId,
         userId: outsiderId,
@@ -100,6 +107,13 @@ describeDatabase("CSV export tenant isolation", () => {
     expect(sitesCsv.body).toContain("'=HYPERLINK");
     expect(sitesCsv.body).not.toContain("Secret site");
 
+    const memberSitesCsv = await exportOrganizationSitesCsv({
+      userId: memberId,
+      organizationId,
+      separator: ";",
+    });
+    expect(memberSitesCsv.body).toContain("csv.example");
+
     await expect(
       exportOrganizationSitesCsv({
         userId: outsiderId,
@@ -117,6 +131,15 @@ describeDatabase("CSV export tenant isolation", () => {
     });
     expect(findingsCsv.body).toContain("'+cmd");
     expect(findingsCsv.body).toContain("Gravité");
+
+    const memberFindingsCsv = await exportScanFindingsCsv({
+      userId: memberId,
+      organizationId,
+      siteId,
+      scanId,
+      separator: ";",
+    });
+    expect(memberFindingsCsv.body).toContain("Gravité");
 
     await expect(
       exportScanFindingsCsv({

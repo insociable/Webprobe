@@ -13,7 +13,7 @@ import {
   OrganizationRoleSchema,
   type OrganizationRole,
 } from "@agency-saas/contracts";
-import { and, asc, eq, gt, isNull, sql } from "drizzle-orm";
+import { and, asc, eq, gt, isNull, lte, sql } from "drizzle-orm";
 import { db } from "./database";
 import { sendOrganizationInvitationEmail } from "./email";
 import { recordOrganizationAudit } from "./organization-audit";
@@ -36,6 +36,8 @@ const SEND_WINDOW_SECONDS = 15 * 60;
 const SEND_MAX = 10;
 const RESEND_WINDOW_SECONDS = 15 * 60;
 const RESEND_MAX = 3;
+const REVOKE_WINDOW_SECONDS = 15 * 60;
+const REVOKE_MAX = 10;
 const ACCEPT_WINDOW_SECONDS = 15 * 60;
 const ACCEPT_MAX = 10;
 
@@ -145,7 +147,6 @@ async function assertSeatAvailable(
   extra: number,
 ): Promise<void> {
   const limit = await getOrganizationSeatLimit(organizationId);
-  if (limit === null) return;
   const occupied = await countOccupiedSeats(tx, organizationId, now);
   if (occupied + extra > limit) {
     throw new OrganizationInvitationError(
@@ -219,7 +220,17 @@ export async function listOrganizationTeam(
         .orderBy(asc(organizationInvitations.createdAt))
     : [];
 
-  return { access, members, invitations };
+  const [seatLimit, occupiedSeats] = await Promise.all([
+    getOrganizationSeatLimit(organizationId),
+    countOccupiedSeats(db, organizationId, now),
+  ]);
+
+  return {
+    access,
+    members,
+    invitations,
+    seats: { used: occupiedSeats, limit: seatLimit },
+  };
 }
 
 export async function inviteOrganizationMember(input: {
@@ -308,6 +319,19 @@ export async function inviteOrganizationMember(input: {
         );
       }
 
+      await tx
+        .update(organizationInvitations)
+        .set({ revokedAt: now })
+        .where(
+          and(
+            eq(organizationInvitations.organizationId, input.organizationId),
+            eq(organizationInvitations.email, email),
+            isNull(organizationInvitations.acceptedAt),
+            isNull(organizationInvitations.revokedAt),
+            lte(organizationInvitations.expiresAt, now),
+          ),
+        );
+
       const [pending] = await tx
         .select({ id: organizationInvitations.id })
         .from(organizationInvitations)
@@ -315,8 +339,7 @@ export async function inviteOrganizationMember(input: {
           and(
             eq(organizationInvitations.organizationId, input.organizationId),
             eq(organizationInvitations.email, email),
-            isNull(organizationInvitations.acceptedAt),
-            isNull(organizationInvitations.revokedAt),
+            pendingInvitationFilter(now),
           ),
         )
         .limit(1);
@@ -495,6 +518,12 @@ export async function revokeOrganizationInvitation(input: {
     });
     throw new OrganizationInvitationError("Invite forbidden", "forbidden");
   }
+
+  await requireRateLimit(
+    `org-invite:revoke:${input.actorUserId}`,
+    REVOKE_WINDOW_SECONDS,
+    REVOKE_MAX,
+  );
 
   const revoked = await db.transaction(async (tx) => {
     const [row] = await tx

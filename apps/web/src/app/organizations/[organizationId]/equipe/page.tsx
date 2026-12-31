@@ -2,8 +2,13 @@ import { OrganizationReadSchema } from "@agency-saas/contracts";
 import { notFound } from "next/navigation";
 import { WorkspaceShell } from "@/components/product-shell";
 import { requireCurrentSession } from "@/lib/current-session";
-import { listOrganizationTeam } from "@/lib/organization-invitations";
+import {
+  listOrganizationTeam,
+  listPendingInvitationsForEmail,
+} from "@/lib/organization-invitations";
+import { organizationRoleLabel } from "@/lib/organization-permissions";
 import { OrganizationAccessError } from "@/lib/organization-site-service";
+import { PendingInvitations } from "@/app/onboarding/pending-invitations";
 import { TeamPanel } from "./team-panel";
 
 export default async function OrganizationTeamPage({
@@ -23,6 +28,9 @@ export default async function OrganizationTeamPage({
     if (error instanceof OrganizationAccessError) notFound();
     throw error;
   }
+  const pendingInvitations = await listPendingInvitationsForEmail(
+    session.user.email,
+  );
 
   return (
     <WorkspaceShell
@@ -39,7 +47,18 @@ export default async function OrganizationTeamPage({
         <p className="mt-4 max-w-2xl leading-7 text-[#8793a8]">
           Membres et invitations de {team.access.organizationName}.
         </p>
+        <p className="mt-3 text-sm text-[#c5cedd]">
+          {team.seats.used} / {team.seats.limit} membres
+        </p>
       </section>
+      <PendingInvitations
+        description="Vous pouvez rejoindre une autre organisation avec l’adresse de ce compte."
+        invitations={pendingInvitations.map((invitation) => ({
+          id: invitation.id,
+          organizationName: invitation.organizationName,
+          roleLabel: organizationRoleLabel(invitation.role),
+        }))}
+      />
       <div className="py-8">
         <TeamPanel
           organizationId={organizationId}

@@ -10,21 +10,21 @@ const initialState: TeamActionState = { error: null, message: null };
 
 export function PendingInvitations({
   invitations,
+  description = "Vous pouvez rejoindre une organisation sans créer votre propre espace.",
 }: {
   invitations: Array<{
     id: string;
     organizationName: string;
     roleLabel: string;
   }>;
+  description?: string;
 }) {
   if (invitations.length === 0) return null;
 
   return (
     <section className="am-panel mt-8 max-w-3xl p-6">
       <h2 className="text-xl font-semibold">Invitations en attente</h2>
-      <p className="mt-2 text-sm leading-6 text-[#8793a8]">
-        Vous pouvez rejoindre une organisation sans créer votre propre espace.
-      </p>
+      <p className="mt-2 text-sm leading-6 text-[#8793a8]">{description}</p>
       <ul className="mt-4 space-y-3">
         {invitations.map((invitation) => (
           <PendingInvitationRow key={invitation.id} invitation={invitation} />

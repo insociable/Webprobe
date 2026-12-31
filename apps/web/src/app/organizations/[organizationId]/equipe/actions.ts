@@ -20,13 +20,17 @@ import {
   revokeOrganizationInvitation,
 } from "@/lib/organization-invitations";
 import { OrganizationAccessError } from "@/lib/organization-site-service";
+import { getOrganizationSeatLimit } from "@/lib/organization-seats";
 
 export type TeamActionState = {
   error: string | null;
   message: string | null;
 };
 
-function teamError(error: unknown): TeamActionState {
+async function teamError(
+  error: unknown,
+  organizationId?: string,
+): Promise<TeamActionState> {
   if (error instanceof OrganizationAccessError) {
     return { error: "Accès à l’organisation refusé.", message: null };
   }
@@ -47,11 +51,15 @@ function teamError(error: unknown): TeamActionState {
           error: "Une invitation est déjà en attente pour cette adresse.",
           message: null,
         };
-      case "seat-limit":
+      case "seat-limit": {
+        const limit = organizationId
+          ? await getOrganizationSeatLimit(organizationId)
+          : 5;
         return {
-          error: "Le nombre de places de l’organisation est atteint.",
+          error: `Cette organisation a atteint sa limite de ${limit} membres. Les invitations en attente comptent dans cette limite.`,
           message: null,
         };
+      }
       case "rate-limited":
         return {
           error: "Trop de demandes. Réessayez dans quelques minutes.",
@@ -113,7 +121,7 @@ export async function inviteMemberAction(
       role: role.data,
     });
   } catch (error) {
-    return teamError(error);
+    return teamError(error, organizationId);
   }
   revalidatePath(`/organizations/${organizationId}/equipe`);
   return { error: null, message: "Invitation envoyée." };
@@ -137,7 +145,7 @@ export async function resendInvitationAction(
       invitationId,
     });
   } catch (error) {
-    return teamError(error);
+    return teamError(error, organizationId);
   }
   revalidatePath(`/organizations/${organizationId}/equipe`);
   return { error: null, message: "Invitation renvoyée." };
@@ -161,7 +169,7 @@ export async function revokeInvitationAction(
       invitationId,
     });
   } catch (error) {
-    return teamError(error);
+    return teamError(error, organizationId);
   }
   revalidatePath(`/organizations/${organizationId}/equipe`);
   return { error: null, message: "Invitation révoquée." };
@@ -193,7 +201,7 @@ export async function changeMemberRoleAction(
       role: role.data,
     });
   } catch (error) {
-    return teamError(error);
+    return teamError(error, organizationId);
   }
   revalidatePath(`/organizations/${organizationId}/equipe`);
   return { error: null, message: "Rôle mis à jour." };
@@ -217,10 +225,11 @@ export async function removeMemberAction(
       membershipId,
     });
   } catch (error) {
-    return teamError(error);
+    return teamError(error, organizationId);
   }
   revalidatePath(`/organizations/${organizationId}/equipe`);
   revalidatePath("/dashboard");
+  revalidatePath("/equipe");
   return { error: null, message: "Membre retiré." };
 }
 
@@ -255,5 +264,7 @@ export async function acceptPendingInvitationAction(
       message: null,
     };
   }
+  revalidatePath("/dashboard");
+  revalidatePath("/equipe");
   redirect("/dashboard");
 }

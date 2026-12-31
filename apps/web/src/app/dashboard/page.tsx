@@ -1,6 +1,9 @@
 import Link from "next/link";
 import { WorkspaceShell } from "@/components/product-shell";
 import { getWorkspaceOverview } from "@/lib/workspace-overview";
+import { listPendingInvitationsForEmail } from "@/lib/organization-invitations";
+import { organizationRoleLabel } from "@/lib/organization-permissions";
+import { PendingInvitations } from "../onboarding/pending-invitations";
 
 export default async function DashboardPage() {
   const {
@@ -16,9 +19,18 @@ export default async function DashboardPage() {
     user.name.trim() && user.name !== "Utilisateur"
       ? user.name
       : emailFallbackName || "vous";
+  const pendingInvitations = await listPendingInvitationsForEmail(user.email);
 
   return (
     <WorkspaceShell trail={[{ label: "Tableau de bord" }]}>
+      <PendingInvitations
+        description="Vous pouvez rejoindre une autre organisation avec l’adresse de ce compte."
+        invitations={pendingInvitations.map((invitation) => ({
+          id: invitation.id,
+          organizationName: invitation.organizationName,
+          roleLabel: organizationRoleLabel(invitation.role),
+        }))}
+      />
       <section className="grid gap-8 border-b border-[#242d40] pb-9 lg:grid-cols-[1fr_auto] lg:items-end">
         <div>
           <p className="am-kicker">Vue générale</p>

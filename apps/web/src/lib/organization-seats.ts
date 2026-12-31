@@ -1,18 +1,19 @@
-export type OrganizationSeatLimit = number | null;
+export const DEFAULT_ORGANIZATION_SEAT_LIMIT = 5;
 
 /**
- * Seat-limit hook. `null` means unlimited.
- * Plans are not enforced here: pricing remains a product decision.
- * A later mapping could read the hosted plan (free / Pro / owner) and
- * return a numeric cap without changing invitation call sites.
+ * Seat-limit hook. Default: 5 seats per organisation on every plan.
+ * Pending invitations count toward the limit at the call sites.
+ * WEBPROBE_ORG_SEAT_LIMIT overrides the default when it is an integer >= 1.
  */
 export async function getOrganizationSeatLimit(
   organizationId: string,
-): Promise<OrganizationSeatLimit> {
+): Promise<number> {
   void organizationId;
   const raw = process.env.WEBPROBE_ORG_SEAT_LIMIT?.trim();
-  if (!raw) return null;
+  if (!raw) return DEFAULT_ORGANIZATION_SEAT_LIMIT;
   const value = Number(raw);
-  if (!Number.isInteger(value) || value < 1) return null;
+  if (!Number.isInteger(value) || value < 1) {
+    return DEFAULT_ORGANIZATION_SEAT_LIMIT;
+  }
   return value;
 }
